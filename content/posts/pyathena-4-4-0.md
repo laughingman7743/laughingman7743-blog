@@ -105,12 +105,12 @@ For example, `S3Path("example-bucket", "events/x?versionId=v1")` names the entir
 ## Plans for the 4.x series
 
 I expect 4.4.0 to be the last minor release in the 4.x series, with any further 4.x releases limited to patches.
-The 4.4.1 backports target fixes such as quoting view names in SQLAlchemy's `CREATE VIEW` and `DROP VIEW`.
-The 4.4.2 milestone tracks deferred S3 fixes, including one for stale entries in the listing cache. [4.4.1 backports][patch-441] [4.4.2 milestone][patch-442]
+The 4.4.1 backports target fixes such as quoting view names in SQLAlchemy's `CREATE VIEW` and `DROP VIEW`. [4.4.1 backports][patch-441]
+The 4.4.2 milestone tracks deferred S3 fixes, including one for stale entries in the listing cache. [4.4.2 milestone][patch-442]
 The 5.0.0 milestone tracks work on SQLAlchemy array comparisons and on how filesystem methods parse S3 paths. [5.0.0 milestone][next-major]
 
 I'm also considering publishing PyAthena's S3 filesystem as a separate package so that applications could use it without installing the Athena client.
-One possible name is `s3filesystem`. [Standalone filesystem review][standalone]
+If I do, I'll most likely call it `s3filesystem`. [Package proposal][package-name] [Standalone filesystem review][standalone]
 
 [release]: https://github.com/pyathena-dev/PyAthena/releases/tag/v4.4.0
 [translation]: https://docs.sqlalchemy.org/en/20/core/connections.html#translation-of-schema-names
@@ -120,4 +120,5 @@ One possible name is `s3filesystem`. [Standalone filesystem review][standalone]
 [patch-441]: https://github.com/pyathena-dev/PyAthena/issues/1649
 [patch-442]: https://github.com/pyathena-dev/PyAthena/milestone/8
 [next-major]: https://github.com/pyathena-dev/PyAthena/milestone/2
+[package-name]: https://github.com/pyathena-dev/PyAthena/issues/1315#issuecomment-6950805821
 [standalone]: https://github.com/pyathena-dev/PyAthena/issues/1326
