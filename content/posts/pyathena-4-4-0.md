@@ -9,7 +9,7 @@ tags = ["AWS", "Athena", "Python", "SQLAlchemy"]
 +++
 
 I released **PyAthena 4.4.0** on December 1 (Japan time).
-If an application uses SQLAlchemy to map a table's schema to an Athena database, `CREATE TABLE` now uses the mapped database for both the table name and the schema directory in its default S3 location.
+When an application maps a named SQLAlchemy schema to an Athena database, `CREATE TABLE` now uses that database for both the external table name and the schema directory in its default S3 location.
 In 4.3.0, PyAthena took both names from the schema in the Python table definition. [Release notes][release]
 
 ## Previewing the table definition
@@ -75,8 +75,9 @@ If the application ran the 4.3.0 DDL, check the catalog entry and data prefix fo
 The example sets the connection's `location` to `s3://example-bucket/warehouse/`, so PyAthena appends the mapped database and table name to that prefix.
 To use an existing dataset at a specific prefix, supply its full S3 location as `awsathena_location` on the `Table` itself.
 When both location options are omitted, PyAthena uses the S3 staging directory as the base.
-It checks `cursor_kwargs["s3_staging_dir"]`, the connection's `s3_staging_dir`, and `AWS_ATHENA_S3_STAGING_DIR` in that order.
-Compiling an ordinary external table without a location or staging directory raises `CompileError`. [Table options][table-options]
+A `s3_staging_dir` entry in `cursor_kwargs` overrides the connection setting, even when the entry is `None`.
+Without that entry, the dialect uses the connection's `s3_staging_dir` and falls back to `AWS_ATHENA_S3_STAGING_DIR` when the connection value is `None`.
+If this leaves an ordinary external table without a location, compiling its `CREATE TABLE` raises `CompileError`. [Table options][table-options]
 
 On SQLAlchemy 2.0.48 and later, the timing matters if the application passes DDL settings such as `location` through `create_engine(..., connect_args=...)`.
 In 4.4.0 the dialect records those settings when it opens the engine's first connection and uses them for subsequent DDL.
