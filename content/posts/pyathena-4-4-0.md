@@ -102,8 +102,22 @@ Calling the old `pyathena.filesystem.s3_filesystem()` emits a `DeprecationWarnin
 For a key whose name ends in a version query, `fs.cat_file()` now accepts an `S3Path` from `pyathena.filesystem.s3_path`.
 For example, `S3Path("example-bucket", "events/x?versionId=v1")` names the entire key, and the string `s3://example-bucket/events/x?versionId=v1` selects version `v1` of `events/x`. [Filesystem path addressing][paths]
 
+## Plans for the 4.x series
+
+I expect 4.4.0 to be the last minor release in the 4.x series, with any further 4.x releases limited to patches.
+The 4.4.1 backports target fixes such as quoting view names in SQLAlchemy's `CREATE VIEW` and `DROP VIEW`.
+The 4.4.2 milestone tracks deferred S3 fixes, including one for stale entries in the listing cache. [4.4.1 backports][patch-441] [4.4.2 milestone][patch-442]
+The 5.0.0 milestone tracks work on SQLAlchemy array comparisons and on how filesystem methods parse S3 paths. [5.0.0 milestone][next-major]
+
+I'm also considering publishing PyAthena's S3 filesystem as a separate package so that applications could use it without installing the Athena client.
+One possible name is `s3filesystem`. [Standalone filesystem review][standalone]
+
 [release]: https://github.com/pyathena-dev/PyAthena/releases/tag/v4.4.0
 [translation]: https://docs.sqlalchemy.org/en/20/core/connections.html#translation-of-schema-names
 [table-options]: https://github.com/pyathena-dev/PyAthena/blob/v4.4.0/docs/sqlalchemy.md#table-options
 [reflection]: https://github.com/pyathena-dev/PyAthena/blob/v4.4.0/docs/sqlalchemy.md#reflection-and-identifiers
 [paths]: https://github.com/pyathena-dev/PyAthena/blob/v4.4.0/docs/filesystem.md#keys-that-look-like-version-paths
+[patch-441]: https://github.com/pyathena-dev/PyAthena/issues/1649
+[patch-442]: https://github.com/pyathena-dev/PyAthena/milestone/8
+[next-major]: https://github.com/pyathena-dev/PyAthena/milestone/2
+[standalone]: https://github.com/pyathena-dev/PyAthena/issues/1326
