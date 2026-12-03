@@ -1,7 +1,8 @@
 +++
-title = "Creating Athena tables with SQLAlchemy in PyAthena 4.4.0"
-description = "Compare the Athena table name and S3 location that PyAthena 4.3.0 and 4.4.0 generate from the same SQLAlchemy schema map, and see how to inspect the table."
+title = "Registering Parquet exports in Athena with SQLAlchemy and PyAthena 4.4.0"
+description = "Use one SQLAlchemy table definition to register each shop’s Parquet export in its own Athena database and check which S3 prefix each table reads."
 date = 2026-12-01T23:41:37+09:00
+updated = 2026-12-04T02:11:23+09:00
 draft = false
 
 [taxonomies]
@@ -9,116 +10,118 @@ tags = ["AWS", "Athena", "Python", "SQLAlchemy"]
 +++
 
 I released **PyAthena 4.4.0** on December 1 (Japan time).
-When an application maps a named SQLAlchemy schema to an Athena database, `CREATE TABLE` now uses that database for both the external table name and the schema directory in its default S3 location.
-In 4.3.0, PyAthena took both names from the schema in the Python table definition. [Release notes][release]
+If you use SQLAlchemy to create Athena tables, you can now reuse one table definition across databases with `schema_translate_map`.
+PyAthena uses the selected database in both the table name and the default S3 path for its data. [4.4.0 release notes][release]
 
-## Previewing the table definition
+## Registering one events table per shop
 
-Suppose an application defines `logical.events` once and maps `logical` to `analytics` for one deployment.
-The connection opens in a database called `shared`.
-We can see where the table would be created by compiling its data definition language (DDL) statement locally with placeholder credentials and bucket names.
+Suppose two shops export events with the same Parquet schema.
+The north shop writes to `s3://example-bucket/warehouse/north/events/`, and the south shop writes to `s3://example-bucket/warehouse/south/events/`.
+When you onboard a shop, you want its analysts to be able to query the exports through `north.events` or `south.events`.
+An Athena external table registers the S3 prefix in the AWS Glue Data Catalog.
+Later exports under that prefix are available to query without copying the files or registering the table again. [Athena table locations][athena-locations]
 
-Both the `sqlalchemy` and `aiosqlalchemy` extras now require SQLAlchemy 2.0.44 or later.
-This command installs the versions I used for the example.
+The example assumes that the `north` and `south` databases already exist and that the exports contain a 64-bit integer `event_id` and a string `event_type`.
+To run it, configure your usual AWS credentials and replace the bucket, region and workgroup in the URL with your own.
+Use an Athena engine version 3 workgroup for this example.
+
+The `sqlalchemy` and `aiosqlalchemy` extras now require SQLAlchemy 2.0.44 or later.
+I used these versions for the example.
 
 ```sh
 python -m pip install "PyAthena[sqlalchemy]==4.4.0" "SQLAlchemy==2.0.58"
 ```
 
 ```python
-from sqlalchemy import URL, Column, Integer, MetaData, Table, create_engine, inspect
-from sqlalchemy.schema import CreateTable
+from sqlalchemy import BigInteger, Column, MetaData, String, Table, create_engine, inspect
 
-url = URL.create(
-    "awsathena+rest",
-    username="example",
-    password="example",
-    host="athena.us-west-2.amazonaws.com",
-    database="shared",
-    query={
-        "location": "s3://example-bucket/warehouse/",
-        "s3_staging_dir": "s3://example-bucket/query-results/",
-    },
+engine = create_engine(
+    "awsathena+rest://athena.us-west-2.amazonaws.com/default"
+    "?work_group=reporting"
+    "&location=s3://example-bucket/warehouse/"
+    "&s3_staging_dir=s3://example-bucket/query-results/"
 )
-engine = create_engine(url)
-events = Table("events", MetaData(schema="logical"), Column("id", Integer))
-schema_map = {"logical": "analytics"}
+events = Table(
+    "events",
+    MetaData(),
+    Column("event_id", BigInteger),
+    Column("event_type", String),
+    awsathena_file_format="PARQUET",
+)
 
 with engine.connect() as conn:
-    ddl = CreateTable(events).compile(
-        bind=conn, schema_translate_map=schema_map, render_schema_translate=True
-    )
-    print(ddl)
-    print(inspect(conn).default_schema_name)
-
-engine.dispose()
+    for database in ("north", "south"):
+        conn.execution_options(schema_translate_map={None: database})
+        events.create(conn, checkfirst=True)
+        options = inspect(conn).get_table_options("events", schema=database)
+        print(database, options["awsathena_location"])
 ```
 
-The example passes the map to `compile()` to print the translated names.
-To apply the same map when creating tables, set `conn.execution_options(schema_translate_map=schema_map)` on the connection used to issue the DDL. [SQLAlchemy schema translation][translation]
+The `None` key maps a table with no declared schema to the current shop’s database.
+On the first run, `events.create()` registers each missing table.
+On subsequent runs, `checkfirst=True` skips tables that already exist.
+The final two lines read the location from the catalog, so they also reveal an existing table that points somewhere else. [SQLAlchemy schema translation][translation]
 
-Holding SQLAlchemy at 2.0.58 and upgrading PyAthena from 4.3.0 to 4.4.0 changed two lines of the printed SQL.
+A first run with both tables missing prints these locations.
 
-```diff
--CREATE EXTERNAL TABLE logical.events (
-+CREATE EXTERNAL TABLE analytics.events (
-     id INT
- )
--LOCATION 's3://example-bucket/warehouse/logical/events/'
-+LOCATION 's3://example-bucket/warehouse/analytics/events/'
+```text
+north s3://example-bucket/warehouse/north/events/
+south s3://example-bucket/warehouse/south/events/
 ```
 
-If the application ran the 4.3.0 DDL, check the catalog entry and data prefix for `logical.events` before creating `analytics.events`.
+With PyAthena 4.3.0 and the same SQLAlchemy version, the job checked for `north.events`.
+When the table was missing, SQLAlchemy raised `StatementError` while rendering the schema map, before PyAthena could send `CREATE TABLE` to Athena.
 
 ## Choosing the S3 location
 
-The example sets the connection's `location` to `s3://example-bucket/warehouse/`, so PyAthena appends the mapped database and table name to that prefix.
-To use an existing dataset at a specific prefix, supply its full S3 location as `awsathena_location` on the `Table` itself.
-When both location options are omitted, PyAthena uses the S3 staging directory as the base.
-A `s3_staging_dir` entry in `cursor_kwargs` overrides the connection setting, even when the entry is `None`.
-Without that entry, the dialect uses the connection's `s3_staging_dir` and falls back to `AWS_ATHENA_S3_STAGING_DIR` when the connection value is `None`.
-If this leaves an ordinary external table without a location, compiling its `CREATE TABLE` raises `CompileError`. [Table options][table-options]
+The connection’s `location` is the root for table data.
+PyAthena appends the mapped database and table name, which matches the shops’ export layout.
+For files at a different prefix, set `awsathena_location` on the `Table` to the full S3 location.
+If you omit both settings, PyAthena uses the S3 staging directory as the root. [Table options][table-options]
 
-On SQLAlchemy 2.0.48 and later, the timing matters if the application passes DDL settings such as `location` through `create_engine(..., connect_args=...)`.
-In 4.4.0 the dialect records those settings when it opens the engine's first connection and uses them for subsequent DDL.
-A statement compiled before that connection opens uses the URL settings.
-If a custom `creator` or a supplied pool provides the underlying connection, put the DDL settings in the URL. [Table options][table-options]
+On SQLAlchemy 2.0.48 and later, PyAthena 4.4.0 picks up DDL settings passed through `create_engine(..., connect_args=...)` when the engine opens its first connection.
+Use the URL for settings that must apply before the first connection opens or when a custom `creator` or pool supplies the connection. [Table options][table-options]
 
-## Inspecting the table
+## Looking up an existing table
 
-The example's final `print()` shows `shared` in 4.4.0 and `None` in 4.3.0.
-In 4.4.0 the engine takes `Inspector.default_schema_name` from the cursor database of its first connection.
-Here that database comes from the URL.
-Setting `cursor_kwargs["schema_name"]` overrides it, and an empty or unset cursor database resolves to Athena's `default`. [Reflection and identifiers][reflection]
-
-The inspector takes a database name directly.
-Once the table exists, `inspect(conn).get_columns("events", schema="analytics")` reads its columns.
-On the same connection, `get_columns("events")` looks for the table in `shared`. [SQLAlchemy schema translation][translation]
+SQLAlchemy’s inspector takes a database name directly, so the example passes `schema=database` to `get_table_options()`.
+Omitting `schema` would look up `default.events` on this connection.
+In 4.4.0, `inspect(conn).default_schema_name` reports the database configured for the default cursor on the engine’s first connection, here `default`. [Reflection and identifiers][reflection]
 
 ## S3 filesystem changes
 
-Code that obtains an S3 filesystem from a PyAthena connection can now use `from pyathena.fs import s3_filesystem`.
-Calling the old `pyathena.filesystem.s3_filesystem()` emits a `DeprecationWarning`.
-For a key whose name ends in a version query, `fs.cat_file()` now accepts an `S3Path` from `pyathena.filesystem.s3_path`.
-For example, `S3Path("example-bucket", "events/x?versionId=v1")` names the entire key, and the string `s3://example-bucket/events/x?versionId=v1` selects version `v1` of `events/x`. [Filesystem path addressing][paths]
+If you call PyAthena’s S3 filesystem directly, import the connection helper with `from pyathena.fs import s3_filesystem`.
+The old `pyathena.filesystem.s3_filesystem()` emits a `DeprecationWarning`.
+`fs.cat_file()` also accepts an `S3Path` from `pyathena.filesystem.s3_path`, so you can read a key such as `events/x?versionId=v1` literally. [Filesystem path addressing][paths]
 
 ## Plans for the 4.x series
 
 I expect 4.4.0 to be the last minor release in the 4.x series, with any further 4.x releases limited to patches.
-The 4.4.1 backports target fixes such as quoting view names in SQLAlchemy's `CREATE VIEW` and `DROP VIEW`. [4.4.1 backports][patch-441]
+The 4.4.1 backports target fixes such as quoting view names in SQLAlchemy’s `CREATE VIEW` and `DROP VIEW`. [4.4.1 backports][patch-441]
 The 4.4.2 milestone tracks deferred S3 fixes, including one for stale entries in the listing cache. [4.4.2 milestone][patch-442]
-The 5.0.0 milestone tracks work on SQLAlchemy array comparisons and on how filesystem methods parse S3 paths. [5.0.0 milestone][next-major]
 
-I'm also considering publishing PyAthena's S3 filesystem as a separate package so that applications could use it without installing the Athena client.
-If I do, I'll most likely call it `s3filesystem`. [Package proposal][package-name] [Standalone filesystem review][standalone]
+I’m also considering publishing PyAthena’s S3 filesystem as a separate package so that applications could use it without installing the Athena client.
+If I do, I’ll most likely call it `s3filesystem`. [Package proposal][package-name] [Standalone filesystem review][standalone]
+
+## Athena’s DuckDB engine in 5.0.0
+
+I expect to release PyAthena 5.0.0 soon.
+Its main feature is support for Amazon Athena’s new DuckDB engine, which AWS has made available in public preview. [AWS announcement][duckdb-preview]
+
+With 5.0.0, you’ll be able to use the `awsathena+rest` dialect with a DuckDB workgroup.
+PyAthena can detect the engine from the workgroup, or you can select it explicitly with `engine_version=DuckDB` in the connection URL.
+On Athena engine version 3, the example above generates `STORED AS PARQUET`.
+On a DuckDB connection, `Table.create()` will generate `format = 'PARQUET'` in the `WITH` clause of `CREATE TABLE`. [PyAthena’s DuckDB support][duckdb-support]
 
 [release]: https://github.com/pyathena-dev/PyAthena/releases/tag/v4.4.0
+[athena-locations]: https://docs.aws.amazon.com/athena/latest/ug/tables-location-format.html
 [translation]: https://docs.sqlalchemy.org/en/20/core/connections.html#translation-of-schema-names
 [table-options]: https://github.com/pyathena-dev/PyAthena/blob/v4.4.0/docs/sqlalchemy.md#table-options
 [reflection]: https://github.com/pyathena-dev/PyAthena/blob/v4.4.0/docs/sqlalchemy.md#reflection-and-identifiers
 [paths]: https://github.com/pyathena-dev/PyAthena/blob/v4.4.0/docs/filesystem.md#keys-that-look-like-version-paths
 [patch-441]: https://github.com/pyathena-dev/PyAthena/issues/1649
 [patch-442]: https://github.com/pyathena-dev/PyAthena/milestone/8
-[next-major]: https://github.com/pyathena-dev/PyAthena/milestone/2
 [package-name]: https://github.com/pyathena-dev/PyAthena/issues/1315#issuecomment-6950805821
 [standalone]: https://github.com/pyathena-dev/PyAthena/issues/1326
+[duckdb-preview]: https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-athena-now-powered-by-duckdb/
+[duckdb-support]: https://github.com/pyathena-dev/PyAthena/pull/1678
