@@ -18,12 +18,14 @@ I'm grateful to [@iconara][iconara] and [@kadrach][kadrach] for working with me 
 
 Use Python 3.11 or later and AWS credentials that can run Athena queries in a preview region, such as US West (Oregon).
 When creating the workgroup in the Athena console, select **DuckDB** as the engine and keep the default managed query results.
-Give the identity running the example `athena:GetWorkGroup` so PyAthena can discover the engine.
+Alongside the usual query permissions, the example uses `athena:GetWorkGroup` to discover the engine, `athena:GetQueryResults` for column metadata, and `athena:GetQueryResultStream` to read rows over Arrow.
 Substitute the workgroup's name and region in the example below. [Athena workgroup setup][workgroups]
 
 ```sh
 python -m pip install 'PyAthena[Arrow]==5.0.0'
 ```
+
+If your application pins the AWS SDK, both `boto3` and `botocore` must allow version 1.44.17 or later. [4.x upgrade guide][upgrade]
 
 Suppose a unit price has four decimal places.
 This query needs no tables and returns both the SQL type that DuckDB assigned to the price and the value that Python reads back.
@@ -62,8 +64,8 @@ To pin an existing application to version 3, use `engine_version="Athena engine 
 ## Reading the result
 
 The workgroup determines where Athena puts the results.
-With managed results, the default cursor and `result_fetcher="auto"` read rows through `GetQueryResultStream` when PyArrow 22 or later is installed, as it is with the `Arrow` extra above.
-The caller needs `athena:GetQueryResultStream` to read the Arrow stream and `athena:GetQueryResults` for column metadata.
+With managed results on Athena DuckDB, the default cursor chooses how to read the rows using `result_fetcher="auto"`.
+If PyArrow 22 or later is installed, as it is with the `Arrow` extra above, the cursor gets column metadata from `GetQueryResults` and reads rows through `GetQueryResultStream`.
 Without PyArrow, the cursor pages through `GetQueryResults`.
 If IAM denies the first stream request, `auto` logs a warning and uses pages for that query.
 Set `result_fetcher="GetQueryResults"` to choose paging explicitly. [Result fetchers][fetchers]
@@ -79,7 +81,7 @@ With automatic discovery, it looks up the engine when each new DB-API connection
 Create a new SQLAlchemy `Engine` after switching the workgroup to another engine.
 The dialect now always uses `pyformat`.
 If a global `pyathena.paramstyle = "qmark"` was in effect, update parameterized `exec_driver_sql()` calls to use `%(name)s` placeholders and a dictionary, and double any literal percent signs in the SQL, as in `LIKE 'sale%%'`.
-On version 3, generated `SELECT` statements now quote reserved column names such as `trim`. [4.x upgrade guide][upgrade] · [SQLAlchemy changes][release]
+On engine version 3, the dialect now quotes reserved column names such as `trim` in generated DML, including `SELECT` and `INSERT`. [4.x upgrade guide][upgrade] · [SQLAlchemy changes][release]
 
 **S3 filesystem.** Replace `S3FileSystem(connection=conn)` with `s3_filesystem(conn)`, imported from `pyathena.fs`.
 `put_file()`, `get_file()`, and `pipe_file()` now preserve a trailing slash on the S3 key, so `put_file("local.csv", "s3://bucket/dir/")` writes the object `dir/` where 4.4.0 wrote `dir`.
