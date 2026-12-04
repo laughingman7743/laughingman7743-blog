@@ -11,7 +11,7 @@ tags = ["AWS", "Athena", "DuckDB", "Python", "SQLAlchemy"]
 I released **PyAthena 5.0.0** on December 5 (Japan time), following the December 1 public preview of Amazon Athena powered by DuckDB.
 A Python application can now run DuckDB SQL on Athena with the same `connect()`, `execute()`, and `fetchone()` calls it uses for Athena engine version 3. [AWS preview announcement][preview] · [5.0.0 release notes][release]
 
-AWS invited me to the beta as PyAthena's maintainer.
+AWS invited me to the Athena DuckDB beta as PyAthena's maintainer.
 I'm grateful to [@iconara][iconara] and [@kadrach][kadrach] for working with me on PyAthena's DuckDB support ahead of the public preview.
 
 ## Running the first query
@@ -63,24 +63,25 @@ To pin an existing application to version 3, use `engine_version="Athena engine 
 
 ## Reading the result
 
-The workgroup determines where Athena puts the results.
-With managed results on Athena DuckDB, the default cursor chooses how to read the rows using `result_fetcher="auto"`.
+On Athena DuckDB, the workgroup determines where Athena puts the results.
+With managed results, the default cursor chooses how to read the rows using `result_fetcher="auto"`.
 If PyArrow 22 or later is installed, as it is with the `Arrow` extra above, the cursor gets column metadata from `GetQueryResults` and reads rows through `GetQueryResultStream`.
 Without PyArrow, the cursor pages through `GetQueryResults`.
 If IAM denies the first stream request, `auto` logs a warning and uses pages for that query.
 Set `result_fetcher="GetQueryResults"` to choose paging explicitly. [Result fetchers][fetchers]
 
 If the workgroup writes results to its own S3 location, the default cursor reads pages and the Arrow, pandas, and Polars cursors can read the CSV file directly.
-Set the output location on the workgroup, since passing a location to `execute(s3_staging_dir=...)` raises `ProgrammingError` on Athena DuckDB.
-If a DataFrame pipeline uses `unload=True` on version 3, turn that option off on DuckDB and read the managed result or the workgroup's CSV. [DuckDB result storage and limitations][results]
+Set the output location on the workgroup, since passing a location to `execute(s3_staging_dir=...)` raises `ProgrammingError` on Athena DuckDB. [DuckDB result storage][results]
+If a DataFrame pipeline uses `unload=True` on version 3, turn that option off on DuckDB and read the managed result or the workgroup's CSV. [UNLOAD limitation][limitations]
 
 ## Upgrading SQLAlchemy and S3 filesystem code
 
 **SQLAlchemy.** The `awsathena+rest` dialect works with both engines and the `sqlalchemy` extra now requires SQLAlchemy 2.0.52 or later.
 With automatic discovery, it looks up the engine when each new DB-API connection opens, including one opened only for reflection.
 Create a new SQLAlchemy `Engine` after switching the workgroup to another engine.
-The dialect now always uses `pyformat`.
-If a global `pyathena.paramstyle = "qmark"` was in effect, update parameterized `exec_driver_sql()` calls to use `%(name)s` placeholders and a dictionary, and double any literal percent signs in the SQL, as in `LIKE 'sale%%'`.
+The dialect now always uses `pyformat`, even if the application sets `pyathena.paramstyle = "qmark"`.
+When migrating such an application, pass plain Python values like `"abc"` to `text()` binds and let the driver add the SQL quotes.
+In raw `exec_driver_sql()` calls, use `%(name)s` placeholders with a dictionary and, with the default execution options, double literal percent signs in the SQL, as in `LIKE 'sale%%'`.
 On engine version 3, the dialect now quotes reserved column names such as `trim` in generated DML, including `SELECT` and `INSERT`. [4.x upgrade guide][upgrade] · [SQLAlchemy changes][release]
 
 **S3 filesystem.** Replace `S3FileSystem(connection=conn)` with `s3_filesystem(conn)`, imported from `pyathena.fs`.
@@ -98,4 +99,5 @@ If another writer replaces the source after the copy and its ETag changes, `mv()
 [upgrade]: https://github.com/pyathena-dev/PyAthena/blob/v5.0.0/docs/upgrading.md
 [fetchers]: https://github.com/pyathena-dev/PyAthena/blob/v5.0.0/docs/usage.md#result-fetchers
 [results]: https://github.com/pyathena-dev/PyAthena/blob/v5.0.0/docs/duckdb.md#query-results-on-athena-duckdb
+[limitations]: https://github.com/pyathena-dev/PyAthena/blob/v5.0.0/docs/duckdb.md#limitations
 [filesystem]: https://github.com/pyathena-dev/PyAthena/blob/v5.0.0/docs/filesystem.md
