@@ -18,6 +18,7 @@ I'm grateful to [@iconara][iconara] and [@kadrach][kadrach] for working with me 
 
 Use Python 3.11 or later and AWS credentials that can run Athena queries in a preview region, such as US West (Oregon).
 When creating the workgroup in the Athena console, select **DuckDB** as the engine and keep the default managed query results.
+Give the identity running the example `athena:GetWorkGroup` so PyAthena can discover the engine.
 Substitute the workgroup's name and region in the example below. [Athena workgroup setup][workgroups]
 
 ```sh
@@ -48,10 +49,11 @@ Passing values with `qmark` placeholders raises `NotSupportedError` because Athe
 
 ## How PyAthena chooses the engine
 
-On the first query a DB-API connection sends to a workgroup, PyAthena calls `GetWorkGroup` to learn which engine will parse the SQL.
+By default, PyAthena calls `GetWorkGroup` on the first query a DB-API connection sends to each workgroup to learn which engine will parse the SQL.
 It caches a successful lookup per workgroup for the life of that connection.
-Grant `athena:GetWorkGroup` for discovery, including when upgrading a 4.x application that runs on Athena engine version 3.
-If access is denied, PyAthena logs a warning and assumes version 3 for that workgroup, so a DuckDB query could get the wrong parameter formatting. [Engine discovery][engines]
+Applications upgrading from 4.x also make this lookup when they continue to use Athena engine version 3.
+If IAM denies the lookup, PyAthena logs a warning and assumes version 3 for that workgroup.
+In the price example, Athena can still report `DuckDB` while the version 3 formatter's `DECIMAL '1.2345'` comes back as `Decimal('1.235')`. [Engine discovery][engines]
 
 For a connection dedicated to DuckDB, pass `engine_version="DuckDB"` to `connect()`.
 PyAthena then requests DuckDB on every query on that connection and skips the lookup.
@@ -76,7 +78,7 @@ If a DataFrame pipeline uses `unload=True` on version 3, turn that option off on
 With automatic discovery, it looks up the engine when each new DB-API connection opens, including one opened only for reflection.
 Create a new SQLAlchemy `Engine` after switching the workgroup to another engine.
 The dialect now always uses `pyformat`.
-If a global `pyathena.paramstyle = "qmark"` was in effect, change raw `exec_driver_sql()` parameter placeholders to `%(name)s` and pass a dictionary.
+If a global `pyathena.paramstyle = "qmark"` was in effect, update parameterized `exec_driver_sql()` calls to use `%(name)s` placeholders and a dictionary, and double any literal percent signs in the SQL, as in `LIKE 'sale%%'`.
 On version 3, generated `SELECT` statements now quote reserved column names such as `trim`. [4.x upgrade guide][upgrade] · [SQLAlchemy changes][release]
 
 **S3 filesystem.** Replace `S3FileSystem(connection=conn)` with `s3_filesystem(conn)`, imported from `pyathena.fs`.
