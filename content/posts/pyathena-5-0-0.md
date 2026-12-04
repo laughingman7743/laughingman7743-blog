@@ -82,7 +82,7 @@ Create a new SQLAlchemy `Engine` after switching the workgroup to another engine
 The dialect now always uses `pyformat`, even if the application sets `pyathena.paramstyle = "qmark"`.
 Pass plain Python values to both `text()` binds and `exec_driver_sql()` dictionaries so the driver can quote them.
 For example, `sa_conn.exec_driver_sql("SELECT %(name)s LIKE 'sale%%'", {"name": "sales"})` sends `SELECT 'sales' LIKE 'sale%'` to Athena.
-In raw SQL, double literal percent signs unless the statement has no parameters and runs with `execution_options={"no_parameters": True}`.
+In `exec_driver_sql()` statements, double literal percent signs unless the statement has no parameters and runs with `execution_options={"no_parameters": True}`.
 On engine version 3, the dialect now quotes reserved column names such as `trim` in generated DML, including `SELECT` and `INSERT`. [4.x upgrade guide][upgrade] · [SQLAlchemy changes][release]
 
 **S3 filesystem.** Replace `S3FileSystem(connection=conn)` with `s3_filesystem(conn)`, imported from `pyathena.fs`.
