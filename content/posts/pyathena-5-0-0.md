@@ -80,8 +80,9 @@ If a DataFrame pipeline uses `unload=True` on version 3, turn that option off on
 With automatic discovery, it looks up the engine when each new DB-API connection opens, including one opened only for reflection.
 Create a new SQLAlchemy `Engine` after switching the workgroup to another engine.
 The dialect now always uses `pyformat`, even if the application sets `pyathena.paramstyle = "qmark"`.
-When migrating such an application, pass plain Python values like `"abc"` to `text()` binds and let the driver add the SQL quotes.
-In raw `exec_driver_sql()` calls, use `%(name)s` placeholders with a dictionary and, with the default execution options, double literal percent signs in the SQL, as in `LIKE 'sale%%'`.
+Pass plain Python values to both `text()` binds and `exec_driver_sql()` dictionaries so the driver can quote them.
+For example, `sa_conn.exec_driver_sql("SELECT %(name)s LIKE 'sale%%'", {"name": "sales"})` sends `SELECT 'sales' LIKE 'sale%'` to Athena.
+In raw SQL, double literal percent signs unless the statement has no parameters and runs with `execution_options={"no_parameters": True}`.
 On engine version 3, the dialect now quotes reserved column names such as `trim` in generated DML, including `SELECT` and `INSERT`. [4.x upgrade guide][upgrade] · [SQLAlchemy changes][release]
 
 **S3 filesystem.** Replace `S3FileSystem(connection=conn)` with `s3_filesystem(conn)`, imported from `pyathena.fs`.
