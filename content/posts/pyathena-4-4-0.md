@@ -93,7 +93,7 @@ In 4.4.0, `inspect(conn).default_schema_name` reports the database configured fo
 ## S3 filesystem changes
 
 If you call PyAthena’s S3 filesystem directly, import the connection helper with `from pyathena.fs import s3_filesystem`.
-PyAthena 4.4.0 emits a `DeprecationWarning` when you call `pyathena.filesystem.s3_filesystem()`, and 5.0.0 removes that helper. [5.0.0 release notes][release-500]
+PyAthena 4.4.0 emits a `DeprecationWarning` when you call `pyathena.filesystem.s3_filesystem()`, and 5.0.0 removes that helper. [4.4.0 release notes][release] [5.0.0 release notes][release-500]
 `fs.cat_file()` also accepts an `S3Path` from `pyathena.filesystem.s3_path`, so you can read a key such as `events/x?versionId=v1` literally. [Filesystem path addressing][paths]
 
 ## Plans for the 4.x series
