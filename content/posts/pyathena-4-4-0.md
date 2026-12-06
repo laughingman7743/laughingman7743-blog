@@ -2,14 +2,14 @@
 title = "Registering Parquet exports in Athena with SQLAlchemy and PyAthena 4.4.0"
 description = "Use one SQLAlchemy table definition to register each shop’s Parquet export in its own Athena database and check which S3 prefix each table reads."
 date = 2026-12-01T23:41:37+09:00
-updated = 2026-12-04T02:11:23+09:00
+updated = 2026-12-06T03:22:55Z
 draft = false
 
 [taxonomies]
 tags = ["AWS", "Athena", "Python", "SQLAlchemy"]
 +++
 
-I released **PyAthena 4.4.0** on December 1 (Japan time).
+I released **PyAthena 4.4.0** on November 30, 2026 (UTC).
 If you use SQLAlchemy to create Athena tables, you can now reuse one table definition across databases with `schema_translate_map`.
 PyAthena uses the selected database in both the table name and the default S3 path for its data. [4.4.0 release notes][release]
 
@@ -93,30 +93,30 @@ In 4.4.0, `inspect(conn).default_schema_name` reports the database configured fo
 ## S3 filesystem changes
 
 If you call PyAthena’s S3 filesystem directly, import the connection helper with `from pyathena.fs import s3_filesystem`.
-The old `pyathena.filesystem.s3_filesystem()` emits a `DeprecationWarning` in 4.4.0 and is scheduled for removal in 5.0.0. [4.4.0 release notes][release]
+PyAthena 4.4.0 emits a `DeprecationWarning` when you call `pyathena.filesystem.s3_filesystem()`, and 5.0.0 removes that helper. [5.0.0 release notes][release-500]
 `fs.cat_file()` also accepts an `S3Path` from `pyathena.filesystem.s3_path`, so you can read a key such as `events/x?versionId=v1` literally. [Filesystem path addressing][paths]
 
 ## Plans for the 4.x series
 
 I expect 4.4.0 to be the last minor release in the 4.x series, with any further 4.x releases limited to patches.
 The 4.4.1 backports target fixes such as quoting view names in SQLAlchemy’s `CREATE VIEW` and `DROP VIEW`. [4.4.1 backports][patch-441]
-The 4.4.2 milestone tracks deferred S3 fixes, including one for stale entries in the listing cache. [4.4.2 milestone][patch-442]
+The scope and timing of a possible 4.4.2 release are still open. [4.4.2 milestone][patch-442]
 
 I’m also considering publishing PyAthena’s S3 filesystem as a separate package so that applications could use it without installing the Athena client.
 If I do, I’ll most likely call it `s3filesystem`. [Package proposal][package-name] [Standalone filesystem review][standalone]
 
 ## Athena’s DuckDB engine in 5.0.0
 
-I expect to release PyAthena 5.0.0 soon.
+I released PyAthena 5.0.0 on December 4, 2026 (UTC). [5.0.0 release notes][release-500]
 Its main feature is support for Amazon Athena’s new DuckDB engine, which AWS has made available in public preview. [AWS announcement][duckdb-preview] [Athena preview guide][duckdb-guide]
 
-With 5.0.0, you’ll be able to use the `awsathena+rest` dialect with a DuckDB workgroup.
-By default the dialect will look up the workgroup’s engine.
-To select it explicitly, set `engine_version=DuckDB` in the connection URL.
+In 5.0.0, the `awsathena+rest` dialect looks up the workgroup’s engine by default.
+To select DuckDB explicitly, set `engine_version=DuckDB` in the connection URL.
 On Athena engine version 3, the example above generates `STORED AS PARQUET`.
-On a DuckDB connection, `Table.create()` will generate `format = 'PARQUET'` in the `WITH` clause of `CREATE TABLE`. [PyAthena’s DuckDB support][duckdb-support]
+On a DuckDB connection, `Table.create()` generates `format = 'PARQUET'` in the `WITH` clause of `CREATE TABLE`. [PyAthena’s DuckDB support][duckdb-support]
 
 [release]: https://github.com/pyathena-dev/PyAthena/releases/tag/v4.4.0
+[release-500]: https://github.com/pyathena-dev/PyAthena/releases/tag/v5.0.0
 [athena-locations]: https://docs.aws.amazon.com/athena/latest/ug/tables-location-format.html
 [translation]: https://docs.sqlalchemy.org/en/20/core/connections.html#translation-of-schema-names
 [table-options]: https://github.com/pyathena-dev/PyAthena/blob/v4.4.0/docs/sqlalchemy.md#table-options
@@ -129,4 +129,4 @@ On a DuckDB connection, `Table.create()` will generate `format = 'PARQUET'` in t
 [standalone]: https://github.com/pyathena-dev/PyAthena/issues/1326
 [duckdb-preview]: https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-athena-now-powered-by-duckdb/
 [duckdb-guide]: https://docs.aws.amazon.com/athena/latest/ug/duckdb-workgroups.html
-[duckdb-support]: https://github.com/pyathena-dev/PyAthena/pull/1678
+[duckdb-support]: https://github.com/pyathena-dev/PyAthena/blob/v5.0.0/docs/sqlalchemy.md#athena-duckdb
