@@ -2,6 +2,7 @@
 title = "Releasing flink-connector-gcp 1.5.0 with full-cache joins and new change stream defaults"
 description = "Spanner and Bigtable now wait for a checkpoint at partition handoff. BigQuery, Firestore and Datastore gain full-cache joins, and Pub/Sub SQL gains per-split watermarks."
 date = 2026-11-29T14:45:05+09:00
+updated = 2026-12-07T08:49:22+09:00
 draft = false
 
 [taxonomies]
@@ -184,6 +185,10 @@ Keep the default if the dashboard needs to publish during an outage and an under
 Enable `scan.watermark-push-down.enabled` if both regions normally keep sending orders and the dashboard can wait for one to recover.
 If Flink never receives a western order published later than 10:50, the 10:00–11:00 count and all later hourly counts stay open even as new eastern orders arrive.
 
+With pushdown on or off, a direct copy to an append-only sink includes both the eastern 11:01 order and the delayed western 10:50 order.
+The query `SELECT COUNT(*) FROM order_updates` has no time window to close, so the 10:50 order still increases the total.
+If the Pub/Sub source table declares no `WATERMARK`, the pushdown setting has no effect.
+
 The SQL below enables pushdown and sets a checkpoint interval so the source can acknowledge messages after a completed checkpoint covers them.
 
 ```sql
@@ -207,7 +212,7 @@ FROM TABLE(TUMBLE(TABLE order_updates, DESCRIPTOR(published_at), INTERVAL '1' HO
 GROUP BY window_start, window_end;
 ```
 
-With pushdown enabled, the planner rejects a positive idle timeout.
+The planner rejects a positive idle timeout when it pushes a declared watermark into the Pub/Sub source.
 If the session sets a positive `table.exec.source.idle-timeout`, set `'scan.watermark.idle-timeout' = '0'` on this table to override it. [Pub/Sub watermark options][pubsub-watermarks]
 
 ## Choosing where BigQuery sink jobs run
