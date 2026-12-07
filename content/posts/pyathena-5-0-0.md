@@ -74,6 +74,10 @@ Without PyArrow, the cursor pages through `GetQueryResults`.
 If IAM denies the first stream request, `auto` logs a warning and uses pages for that query.
 Set `result_fetcher="GetQueryResults"` to choose paging explicitly. [Result fetchers][fetchers]
 
+The choice of fetcher can affect equality comparisons in Python for some large whole numbers stored as a DuckDB `FLOAT`.
+With the default cursor and converters, `fetchone()` after `SELECT 34501912::FLOAT` returns `(34501910.0,)` through `GetQueryResultStream` and `(34501912.0,)` through `GetQueryResults`.
+Here the stream converter uses a shorter decimal representation than DuckDB sends in the paged result, and both round back to the same 32-bit `FLOAT`. [Stream conversion][stream]
+
 If the workgroup writes results to its own S3 location, the default cursor reads pages and the Arrow, pandas, and Polars cursors can read the CSV file directly.
 Set the output location on the workgroup, since passing a location to `execute(s3_staging_dir=...)` raises `ProgrammingError` on Athena DuckDB. [DuckDB result storage][results]
 If a DataFrame pipeline uses `unload=True` on version 3, turn that option off on DuckDB and read the managed result or the workgroup's CSV. [UNLOAD limitation][limitations]
@@ -105,6 +109,7 @@ If another writer replaces the source after the copy and its ETag changes, `mv()
 [engines]: https://github.com/pyathena-dev/PyAthena/blob/v5.0.0/docs/duckdb.md#choosing-the-engine
 [upgrade]: https://github.com/pyathena-dev/PyAthena/blob/v5.0.0/docs/upgrading.md
 [fetchers]: https://github.com/pyathena-dev/PyAthena/blob/v5.0.0/docs/usage.md#result-fetchers
+[stream]: https://github.com/pyathena-dev/PyAthena/blob/v5.0.0/docs/usage.md#getqueryresultstream
 [results]: https://github.com/pyathena-dev/PyAthena/blob/v5.0.0/docs/duckdb.md#query-results-on-athena-duckdb
 [limitations]: https://github.com/pyathena-dev/PyAthena/blob/v5.0.0/docs/duckdb.md#limitations
 [filesystem]: https://github.com/pyathena-dev/PyAthena/blob/v5.0.0/docs/filesystem.md
