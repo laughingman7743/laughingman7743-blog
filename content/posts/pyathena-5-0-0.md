@@ -18,7 +18,7 @@ I'm grateful to [@iconara][iconara] and [@kadrach][kadrach] for working with me 
 
 Use Python 3.11 or later and AWS credentials that can run Athena queries in a preview region, such as US West (Oregon).
 When creating the workgroup in the Athena console, select **DuckDB** as the engine and keep the default managed query results.
-Alongside the usual query permissions, the example uses `athena:GetWorkGroup` to discover the engine, `athena:GetQueryResults` for column metadata, and `athena:GetQueryResultStream` to read rows over Arrow. [Athena workgroup setup][workgroups]
+Alongside the usual query permissions, the example below uses `athena:GetWorkGroup` to discover the engine, `athena:GetQueryResults` for column metadata, and `athena:GetQueryResultStream` to read rows over Arrow. [Athena workgroup setup][workgroups]
 
 Install PyAthena with the `Arrow` extra.
 If your application pins the AWS SDK, both `boto3` and `botocore` must allow version 1.44.17 or later. [4.x upgrade guide][upgrade]
@@ -47,10 +47,19 @@ PyAthena also needs the engine name before it sends a query so it can format Pyt
 By default, PyAthena calls `GetWorkGroup` on the first query a DB-API connection sends to each workgroup and caches a successful lookup for the life of that connection.
 Applications upgrading from 4.x also make this lookup when they continue to use Athena engine version 3. [Engine discovery][engines]
 
-With PyAthena's default `pyformat` style, you can pass a unit price of `Decimal("1.2345")` for the `%(price)s` placeholder.[^qmark]
-The DuckDB formatter writes `CAST('1.2345' AS DECIMAL(5,4))` to preserve all four decimal places.
+You can see the effect of the formatter with a unit price that has four decimal places.
+Add `from decimal import Decimal` to the imports in the first example and replace the `cursor.execute("SELECT 1")` line with this call.
+
+```python
+cursor.execute("SELECT %(price)s AS price", {"price": Decimal("1.2345")})
+```
+
+With the default `pyformat` style, PyAthena writes the price as `CAST('1.2345' AS DECIMAL(5,4))` for DuckDB.[^qmark]
+`fetchone()` then returns `(Decimal('1.2345'),)`.
+
 If IAM denies `GetWorkGroup`, PyAthena logs a warning and uses the version 3 formatter for that workgroup.
-That formatter writes the same price as `DECIMAL '1.2345'`, which DuckDB rounds to `1.235`. [DuckDB query parameters][parameters]
+Athena still reports `DuckDB`, and `SELECT 1` returns the same row because it has no parameters to format.
+For the price query, the version 3 formatter writes `DECIMAL '1.2345'`, which DuckDB rounds to `1.235`. [DuckDB query parameters][parameters]
 
 For a connection dedicated to DuckDB, pass `engine_version="DuckDB"` to `connect()`.
 PyAthena then requests DuckDB on every query on that connection and skips the lookup.
@@ -85,7 +94,7 @@ On engine version 3, the dialect now quotes reserved column names such as `trim`
 `mv()` also handles a concurrent write more safely when the source has no explicit version ID.
 If another writer replaces the source after the copy and its ETag changes, `mv()` preserves the replacement and raises `OSError`. [S3 filesystem guide][filesystem] · [Filesystem changes][release]
 
-[^qmark]: Passing values with `qmark` placeholders raises `NotSupportedError` because Athena DuckDB rejects Athena execution parameters.
+[^qmark]: On Athena DuckDB, passing values with `qmark` placeholders raises `NotSupportedError` because the engine rejects Athena execution parameters.
 
 [preview]: https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-athena-now-powered-by-duckdb/
 [release]: https://github.com/pyathena-dev/PyAthena/releases/tag/v5.0.0
