@@ -49,7 +49,7 @@ Applications upgrading from 4.x also make this lookup when they continue to use 
 
 If IAM denies `GetWorkGroup`, PyAthena logs a warning and uses the version 3 formatter for that workgroup.
 The first example can still print `DuckDB` and `(1,)` because Athena reports the engine that ran the query and `SELECT 1` has no parameters to format.
-The price example in the next section shows how that fallback can cause DuckDB to round a bound decimal.
+The price example in the next section shows how that fallback can cause DuckDB to round a decimal parameter.
 
 For a connection dedicated to DuckDB, pass `engine_version="DuckDB"` to `connect()`.
 PyAthena then requests DuckDB on every query on that connection and skips the lookup.
@@ -64,8 +64,8 @@ Without PyArrow, the cursor pages through `GetQueryResults`.
 If IAM denies the first stream request, `auto` logs a warning and uses pages for that query.
 Set `result_fetcher="GetQueryResults"` to choose paging explicitly. [Result fetchers][fetchers]
 
-A four-decimal unit price lets you check how PyAthena formats the parameter for DuckDB and what each fetcher returns.
-The loop runs the query once per fetcher in your DuckDB workgroup with managed results.
+The fourth decimal place in a unit price of `1.2345` makes rounding visible in the returned row.
+The loop runs the same parameterized query once per fetcher in your DuckDB workgroup with managed results so you can compare the two rows.
 The second run explicitly requests the stream, so it needs the `athena:GetQueryResultStream` permission.
 
 ```python
@@ -85,7 +85,7 @@ with connect(work_group="my-duckdb-workgroup", region_name="us-west-2") as conn:
 ```
 
 With the default `pyformat` style, the DuckDB formatter writes the price as `CAST('1.2345' AS DECIMAL(5,4))`.[^qmark]
-Both calls to `fetchone()` return `(Decimal('1.2345'),)`.
+With that formatter, both calls to `fetchone()` return `(Decimal('1.2345'),)`.
 If a denied `GetWorkGroup` lookup makes PyAthena use the version 3 formatter, it sends `DECIMAL '1.2345'` and DuckDB rounds the price to `1.235` before either fetcher reads it. [DuckDB query parameters][parameters]
 
 ### Where the two result fetchers differ
@@ -95,7 +95,7 @@ The documented scalar exceptions are some large whole numbers stored as `FLOAT` 
 Nested values can also have different Python types because the stream carries element types and the paged reader parses text. [Stream conversion][stream] · [DuckDB result types][types]
 
 Each row shows `fetchone()[0]` for a single `SELECT` expression, or the error raised while reading it.
-I ran the table queries locally in DuckDB 2.0.1 and passed its text and Arrow results to PyAthena 5.0.0 through stubbed Athena API responses.
+I ran each expression in the table below locally in DuckDB 2.0.1 and passed its text and Arrow results to PyAthena 5.0.0 through stubbed Athena API responses.
 
 | DuckDB expression | `GetQueryResults` (pages) | `GetQueryResultStream` (Arrow) |
 | --- | --- | --- |
@@ -111,7 +111,8 @@ The stream converter uses `3.450191e7`, which has seven significant digits and r
 
 For `INTERVAL`, Arrow stores the time component as a signed 64-bit count of nanoseconds, which covers about 2.56 million hours in either direction.
 At 3,000,000 hours the count wraps and PyAthena raises `DataError`.
-For time components on the order of 73,000 years or more, a wrapped count can still represent whole microseconds and silently yield a different interval.
+A wrapped count can still represent whole microseconds in narrow ranges around nonzero multiples of about 640.5 million hours.
+For example, an interval with a time component of 2⁶¹ microseconds returns `'640511947:00:13.693952'` through pages and `'00:00:00'` through the stream.
 Use `result_fetcher="GetQueryResults"` for queries whose interval time component can exceed the stream's range. [Stream conversion][stream]
 
 When reading the stream, the Arrow, pandas, and Polars cursors use their own column conversions for tables and DataFrames. [Table and DataFrame result types][frames]
