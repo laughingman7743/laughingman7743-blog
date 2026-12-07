@@ -64,9 +64,6 @@ Without PyArrow, the cursor pages through `GetQueryResults`.
 If IAM denies the first stream request, `auto` logs a warning and uses pages for that query.
 Set `result_fetcher="GetQueryResults"` to choose paging explicitly. [Result fetchers][fetchers]
 
-I expect streaming managed results with `GetQueryResultStream` to be faster than fetching them page by page with `GetQueryResults`.
-I haven't measured the difference yet, and I plan to benchmark result retrieval for each cursor using the fetchers it supports.
-
 Run the same unit-price query once per fetcher in your DuckDB workgroup with managed results.
 Compare each printed row with the input `Decimal("1.2345")` to see whether the fourth decimal place survived parameter formatting.
 The second run explicitly requests the stream, so it needs the `athena:GetQueryResultStream` permission.
@@ -141,6 +138,12 @@ On engine version 3, the dialect now quotes reserved column names such as `trim`
 `put_file()`, `get_file()`, and `pipe_file()` now preserve a trailing slash on the S3 key, so `put_file("local.csv", "s3://bucket/dir/")` writes the object `dir/` where 4.4.0 wrote `dir`.
 `mv()` also handles a concurrent write more safely when the source has no explicit version ID.
 If another writer replaces the source after the copy and its ETag changes, `mv()` preserves the replacement and raises `OSError`. [S3 filesystem guide][filesystem] · [Filesystem changes][release]
+
+## Future work
+
+I plan to benchmark how long each PyAthena cursor takes to read results from Athena DuckDB with the fetchers it supports.
+For managed results, I expect streaming with `GetQueryResultStream` to be faster than paging with `GetQueryResults`.
+I haven't measured that difference yet.
 
 [^qmark]: On Athena DuckDB, passing values with `qmark` placeholders raises `NotSupportedError` because the engine rejects Athena execution parameters.
 
