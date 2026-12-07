@@ -64,6 +64,9 @@ Without PyArrow, the cursor pages through `GetQueryResults`.
 If IAM denies the first stream request, `auto` logs a warning and uses pages for that query.
 Set `result_fetcher="GetQueryResults"` to choose paging explicitly. [Result fetchers][fetchers]
 
+I expect streaming managed results with `GetQueryResultStream` to be faster than fetching them page by page with `GetQueryResults`.
+I haven't measured the difference yet, and I plan to benchmark result retrieval for each cursor using the fetchers it supports.
+
 Run the same unit-price query once per fetcher in your DuckDB workgroup with managed results.
 Compare each printed row with the input `Decimal("1.2345")` to see whether the fourth decimal place survived parameter formatting.
 The second run explicitly requests the stream, so it needs the `athena:GetQueryResultStream` permission.
