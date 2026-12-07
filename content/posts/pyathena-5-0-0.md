@@ -76,7 +76,8 @@ Set `result_fetcher="GetQueryResults"` to choose paging explicitly. [Result fetc
 
 The choice of fetcher can affect equality comparisons in Python for some large whole numbers stored as a DuckDB `FLOAT`.
 With the default cursor and converters, `fetchone()` after `SELECT 34501912::FLOAT` returns `(34501910.0,)` through `GetQueryResultStream` and `(34501912.0,)` through `GetQueryResults`.
-Here the stream converter uses a shorter decimal representation than DuckDB sends in the paged result, and both round back to the same 32-bit `FLOAT`. [Stream conversion][stream]
+Here the paged result gives the exact eight-digit value, `34501912`.
+The stream converter uses `3.450191e7`, which has seven significant digits and rounds to the same 32-bit `FLOAT`. [Stream conversion][stream]
 
 If the workgroup writes results to its own S3 location, the default cursor reads pages and the Arrow, pandas, and Polars cursors can read the CSV file directly.
 Set the output location on the workgroup, since passing a location to `execute(s3_staging_dir=...)` raises `ProgrammingError` on Athena DuckDB. [DuckDB result storage][results]
