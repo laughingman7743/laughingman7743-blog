@@ -94,13 +94,13 @@ With the default cursor and converters in PyAthena 5.0.0, the two fetchers retur
 The documented scalar exceptions are some large whole numbers stored as `FLOAT` and `INTERVAL` values with a very large time component.
 Nested values can also have different Python types because the stream carries element types and the paged reader parses text. [Stream conversion][stream] · [DuckDB result types][types]
 
-Each row shows `fetchone()[0]` for a single `SELECT` expression, or the error raised while reading it.
-I ran the expressions in this comparison locally in DuckDB 2.0.1 and passed its text and Arrow results to PyAthena 5.0.0 through stubbed Athena API responses.
+I ran these `SELECT` expressions on Athena DuckDB in `us-west-2` with managed query results, once per fetcher.
+Each result column shows the Python value the default cursor returned for the expression, or the exception it raised while reading the result.
 
 | DuckDB expression | `GetQueryResults` (pages) | `GetQueryResultStream` (Arrow) |
 | --- | --- | --- |
 | `34501912::FLOAT` | `34501912.0` | `34501910.0` |
-| `INTERVAL '3000000 hours'` | `'3000000:00:00'` | raises `DataError` |
+| `INTERVAL '3000000 hours'` | `'-2124095:34:33.709551'` | raises `DataError` |
 | `[1.20::DECIMAL(3,2)]` | `[1.2]` | `[Decimal('1.20')]` |
 | `MAP {1: 42}` | `{'1': '42'}` | `{1: 42}` |
 | `{'n': 42}` | `{'n': '42'}` | `{'n': 42}` |
@@ -110,10 +110,14 @@ In this example, the paged result gives the exact eight-digit value.
 The stream converter uses `3.450191e7`, which has seven significant digits and rounds to the same 32-bit `FLOAT`.
 
 For `INTERVAL`, Arrow stores the time component as a signed 64-bit count of nanoseconds, which covers about 2.56 million hours in either direction.
-At 3,000,000 hours the count wraps to a value that is no longer a whole number of microseconds, so PyAthena raises `DataError`.
-Near nonzero multiples of about 640.5 million hours, a wrapped count can still represent whole microseconds, in which case the stream returns a different interval without raising an error.
-In the same local test, `INTERVAL '2305843009213693952 microseconds'` (2⁶¹ microseconds) returned `'640511947:00:13.693952'` through pages and `'00:00:00'` through the stream.
-Use `result_fetcher="GetQueryResults"` for queries whose interval time component can exceed the stream's range. [Stream conversion][stream]
+Athena reported success for the 3,000,000-hour query, and the paged fetcher returned a negative duration.
+When PyAthena read the stream during `execute()`, it raised `DataError` because the wrapped count was no longer a whole number of microseconds.
+
+Near nonzero multiples of about 640.5 million hours, a wrapped count can still represent whole microseconds, so the stream converter can miss the overflow. [Stream conversion][stream]
+For `INTERVAL '2305843009213693952 microseconds'` (2⁶¹ microseconds), both fetchers returned `'00:00:00'`.
+
+To preserve these values as text, cast the interval to `VARCHAR` in the query, as in `CAST(INTERVAL '3000000 hours' AS VARCHAR)`.
+Both fetchers returned `'3000000:00:00'` for the first interval and `'640511947:00:13.693952'` for the second when I cast each one to text.
 
 When reading the stream, the Arrow, pandas, and Polars cursors use their own column conversions for tables and DataFrames. [Table and DataFrame result types][frames]
 
