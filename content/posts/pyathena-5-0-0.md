@@ -110,8 +110,9 @@ In this example, the paged result gives the exact eight-digit value.
 The stream converter uses `3.450191e7`, which has seven significant digits and rounds to the same 32-bit `FLOAT`.
 
 For `INTERVAL`, Arrow stores the time component as a signed 64-bit count of nanoseconds, which covers about 2.56 million hours in either direction.
-Athena reported success for the 3,000,000-hour query, and the paged fetcher returned a negative duration.
+I ran the 3,000,000-hour interval in its own query, and Athena reported that it succeeded.
 When PyAthena read the stream during `execute()`, it raised `DataError` because the wrapped count was no longer a whole number of microseconds.
+The exception suggests `GetQueryResults`, which returned the negative duration shown in the table.
 
 Near nonzero multiples of about 640.5 million hours, a wrapped count can still represent whole microseconds, so the stream converter can miss the overflow. [Stream conversion][stream]
 For `INTERVAL '2305843009213693952 microseconds'` (2⁶¹ microseconds), both fetchers returned `'00:00:00'`.
