@@ -8,7 +8,7 @@ draft = false
 tags = ["AWS", "Athena", "DuckDB", "Python", "SQLAlchemy"]
 +++
 
-I released **PyAthena 5.0.0** on December 5 (Japan time), following the December 1 public preview of Amazon Athena powered by DuckDB.
+I released **PyAthena 5.0.0** on December 4, following the December 1 public preview of Amazon Athena powered by DuckDB.
 A Python application can now run DuckDB SQL on Athena with the same `connect()`, `execute()`, and `fetchone()` calls it uses for Athena engine version 3. [AWS preview announcement][preview] · [5.0.0 release notes][release]
 
 AWS invited me to the Athena DuckDB beta as PyAthena's maintainer.
