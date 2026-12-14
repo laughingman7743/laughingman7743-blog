@@ -16,12 +16,24 @@ Their internal links now point to the corresponding pages on this site.
 | https://laughingman7743.hatenablog.com/entry/2026/08/03/225426 | `/posts/pyathena-sql-injection-cve-2026-65321/` |
 | https://laughingman7743.hatenablog.com/entry/2023/09/20/160720 | `/posts/navidrome-s3fs/` |
 
-After the new domain serves all nine pages, replace each Hatena article body with a short notice linking to its new URL.
-Keep the original Hatena URL available so existing links can guide readers to the new location.
-For example:
+## Hatena articles
 
-> This article has moved to [the new blog](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-1-0/).
+Hatena Blog cannot send HTTP redirects, so each Hatena article body now holds a short English notice and a JavaScript redirect to its new URL.
+Readers who follow an existing link land on the new page, and Google treats the script as a redirect when it renders the page.
+The Navidrome article uses the same English notice because its new page is the English translation.
+In Hatena's Markdown mode, the body for the Flink 1.1.0 article looks like this:
 
-For the Japanese article, use a Japanese notice:
+```markdown
+This article has moved to [https://blog.laughingman7743.org/posts/flink-connector-gcp-1-1-0/](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-1-0/).
 
-> この記事は[新しいブログの英語版](https://blog.laughingman7743.org/posts/navidrome-s3fs/)に移転しました。
+<script>location.replace("https://blog.laughingman7743.org/posts/flink-connector-gcp-1-1-0/");</script>
+```
+
+Keep the blank line before the `<script>` tag so that Markdown does not wrap it in the notice paragraph.
+All nine articles were updated on 2026-12-14, and the redirect was confirmed in a browser.
+
+## Retiring the Hatena articles
+
+Leave the redirects in place until Google search results show the new URLs instead of the Hatena ones.
+Check with a `site:laughingman7743.hatenablog.com` search every few months.
+Once the Hatena articles no longer appear, change them to drafts and keep only the Hatena article that announces the move to this blog.
