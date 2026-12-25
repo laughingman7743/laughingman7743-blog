@@ -16,6 +16,8 @@ This release also adds regional and Private Service Connect endpoints across the
 
 [Release notes and SQL connector downloads][release] · [Version 1.6 documentation][docs] · [Previous release article][previous]
 
+Links below to individual documentation pages open the latest release, which may describe later changes.
+
 ## Why one busy table fell behind
 
 Suppose a Flink job reads order events from Pub/Sub and appends them to one BigQuery table using `FILE_LOADS`.
@@ -274,30 +276,30 @@ Reconcile the replayed `event_id` values against `order_history` because replayi
 The [full release notes][release] also cover BigQuery batch query priority, Bigtable microsecond timestamps and known Flink recovery issues.
 
 [release]: https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.6.0
-[docs]: https://flink-gcp.github.io/flink-connector-gcp/1.6/
+[docs]: https://github.com/flink-gcp/flink-connector-gcp/tree/v1.6.0/docs/content
 [previous]: https://blog.laughingman7743.org/posts/flink-connector-gcp-1-5-0/
-[acks]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/datastream/pubsub/#delivery-guarantees
-[loads]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/datastream/bigquery/#file-loads
+[acks]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/pubsub/#delivery-guarantees
+[loads]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigquery/#file-loads
 [issue]: https://github.com/flink-gcp/flink-connector-gcp/issues/2429
 [measurement]: https://github.com/flink-gcp/flink-connector-gcp/issues/2429#issuecomment-7559008045
-[sink]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/table/bigquery/#sink-options
-[tuning]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/datastream/pubsub/#tuning
+[sink]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigquery/#sink-options
+[tuning]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/pubsub/#tuning
 [quotas]: https://docs.cloud.google.com/bigquery/quotas#load_jobs
 [commit-design]: https://github.com/flink-gcp/flink-connector-gcp/blob/v1.6.0/docs/adr/0018-file-loads-commits-deterministic-load-jobs-in-the-committer.md
-[bq-endpoints]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/datastream/bigquery/#regional-and-private-endpoints
-[ps-endpoints]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/datastream/pubsub/#regional-and-private-endpoints
-[tracing]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/datastream/pubsub/#opentelemetry-tracing
-[publisher]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/datastream/pubsub/#publisher-options
+[bq-endpoints]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigquery/#regional-and-private-endpoints
+[ps-endpoints]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/pubsub/#regional-and-private-endpoints
+[tracing]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/pubsub/#opentelemetry-tracing
+[publisher]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/pubsub/#publisher-options
 [compression]: https://docs.cloud.google.com/pubsub/docs/compress-messages
-[restore]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/datastream/pubsub/#restore-deduplication
-[replay]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/datastream/pubsub/#start-position
+[restore]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/pubsub/#restore-deduplication
+[replay]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/pubsub/#start-position
 [seek]: https://docs.cloud.google.com/pubsub/docs/replay-message
-[views]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/datastream/bigtable/#authorized-views
-[bt-options]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/table/bigtable/#options
-[defaults]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/table/bigquery/#column-default-values
-[directed]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/datastream/spanner/#directed-reads
-[retries]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/table/cloudtasks/#task-retry-configuration
-[bt-stream]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/datastream/bigtable/#change-streams-source
-[bt-sql]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/table/bigtable/#change-streams
-[recovery]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/datastream/bigquery/#delivery-guarantees-and-state
-[upgrade]: https://flink-gcp.github.io/flink-connector-gcp/1.6/docs/connectors/#upgrading-the-connector
+[views]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigtable/#authorized-views
+[bt-options]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigtable/#options
+[defaults]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigquery/#column-default-values
+[directed]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/spanner/#directed-reads
+[retries]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/cloudtasks/#task-retry-configuration
+[bt-stream]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigtable/#change-streams-source
+[bt-sql]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigtable/#change-streams
+[recovery]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigquery/#delivery-guarantees-and-state
+[upgrade]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/#upgrading-the-connector

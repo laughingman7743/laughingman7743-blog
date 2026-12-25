@@ -1,6 +1,6 @@
 +++
 title = "Releasing flink-connector-gcp 1.1.0: Bigtable write modes, checkpointed sinks, and lineage"
-description = "I have released flink-connector-gcp 1.1.0. This release adds several ways to write Bigtable rows, experimental checkpoint-owned delivery for Bigtable and Cloud Tasks, and..."
+description = "flink-connector-gcp 1.1.0 adds Bigtable write modes, experimental checkpoint-owned delivery for Bigtable and Cloud Tasks, and lineage across all five connectors."
 date = 2026-09-26T23:47:14+09:00
 draft = false
 
@@ -13,8 +13,10 @@ hatena_url = "https://laughingman7743.hatenablog.com/entry/2026/09/26/234714"
 I have released **flink-connector-gcp 1.1.0**. This release adds several ways to write Bigtable rows, experimental checkpoint-owned delivery for Bigtable and Cloud Tasks, and FLIP-314 lineage metadata across all five connectors. It also extends BigQuery and Spanner filter pushdown and fixes several source and sink edge cases.
 
 - [Release and SQL connector downloads](https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.1.0)
-- [Version 1.1 documentation](https://flink-gcp.github.io/flink-connector-gcp/1.1/)
+- [Version 1.1 documentation](https://github.com/flink-gcp/flink-connector-gcp/tree/v1.1.0/docs/content)
 - [Source](https://github.com/flink-gcp/flink-connector-gcp/tree/v1.1.0)
+
+Links below to individual documentation pages open the latest release, which may describe later changes.
 
 The Maven coordinates remain under `io.github.flink-gcp`. Use version `1.1.0` with Flink 2.2 or 2.3, and `1.1.0-1.20` with Flink 1.20. For SQL jobs, install the matching `flink-sql-connector-gcp-*` jar from the release downloads in Flink's `lib/` directory. The supported Flink versions have not changed since 1.0.0. No public API or configuration option was removed or renamed, and the new write and delivery modes are opt-in. An existing job therefore keeps its 1.0.0 behavior when its connector dependency is upgraded.
 
@@ -81,9 +83,9 @@ The `predicate` settings compare the latest `profile:status` cell with `expected
 
 Create the `profile` and `audit` families and an INT64 SUM `stats` family before running the statement. The application profile must use single-cluster routing with single-row transactions enabled. All referenced inputs must be non-null, including the value used by the branch the service does not select. The mode accepts insert-only input and has at-least-once delivery: recovery may repeat an applied request and select a different branch. The sink discards the Boolean match result. A query that needs it can use `BigtableCheckAndMutateFunction` on Flink 2.x, with a separate named-request configuration.
 
-The other modes cover simpler cases. `insert-if-absent` checks whether the entire row has any cell before inserting. `keep-latest` replaces the versions of the targeted cells immediately, whereas a one-version garbage-collection rule removes old versions asynchronously. `append` and `increment` operate on raw cells and can repeat their effect after replay. For counters stored in Bigtable aggregate families, `aggregate` exposes SUM, MIN, MAX, and HLL contributions through SQL. The [Bigtable Table reference](https://flink-gcp.github.io/flink-connector-gcp/1.1/docs/connectors/table/bigtable/) has complete, planner-checked examples for every mode and their type and replay rules.
+The other modes cover simpler cases. `insert-if-absent` checks whether the entire row has any cell before inserting. `keep-latest` replaces the versions of the targeted cells immediately, whereas a one-version garbage-collection rule removes old versions asynchronously. `append` and `increment` operate on raw cells and can repeat their effect after replay. For counters stored in Bigtable aggregate families, `aggregate` exposes SUM, MIN, MAX, and HLL contributions through SQL. The [Bigtable Table reference](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigtable/) has complete, planner-checked examples for every mode and their type and replay rules.
 
-DataStream jobs can also send `CheckAndMutateRow` and `ReadModifyWriteRow` requests through the new single-row request sinks. When a SQL query needs the outcome of a conditional write or the cells returned by a read-modify-write request, Flink 2.x has two new asynchronous functions: `BigtableCheckAndMutateFunction` and `BigtableReadModifyWriteFunction`. These functions are unavailable in the `-1.20` artifacts; the [async SQL function guide](https://flink-gcp.github.io/flink-connector-gcp/1.1/docs/connectors/table/bigtable-functions/) shows their registration and result types.
+DataStream jobs can also send `CheckAndMutateRow` and `ReadModifyWriteRow` requests through the new single-row request sinks. When a SQL query needs the outcome of a conditional write or the cells returned by a read-modify-write request, Flink 2.x has two new asynchronous functions: `BigtableCheckAndMutateFunction` and `BigtableReadModifyWriteFunction`. These functions are unavailable in the `-1.20` artifacts; the [async SQL function guide](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigtable-functions/) shows their registration and result types.
 
 ## Checkpoint-owned Bigtable delivery
 
@@ -91,7 +93,7 @@ Bigtable now has an **experimental `EXACTLY_ONCE` delivery mode**. Set `sink.del
 
 The writer holds mutations until their owning Flink checkpoint completes. A committer then applies each mutation with a retained marker that prevents a restored checkpoint from applying that mutation again. This matters for aggregate contributions: a stable cell timestamp alone does not prevent a replayed SUM contribution from being added twice. Recover from the latest completed checkpoint with all committer state; if a stop-with-savepoint produced a savepoint, follow the guide's rule for restoring it. Discarding that state after the source has checkpointed records but before their staged mutations reach Bigtable can lose those writes.
 
-The delay is part of the mode's cost. A row becomes readable no earlier than one checkpoint interval later, followed by the time needed to commit the staged writes. Each staged mutation uses a conditional request instead of sharing a bulk `MutateRows` request, so the drain costs more per row than the default sink. The [checkpoint-owned delivery guide](https://flink-gcp.github.io/flink-connector-gcp/1.1/docs/connectors/datastream/bigtable/#checkpoint-owned-writes) describes the required marker family, transactional routing, recovery conditions, and measured latency. The mode ships as experimental; the assessment did not establish a supported workload for its performance gate.
+The delay is part of the mode's cost. A row becomes readable no earlier than one checkpoint interval later, followed by the time needed to commit the staged writes. Each staged mutation uses a conditional request instead of sharing a bulk `MutateRows` request, so the drain costs more per row than the default sink. The [checkpoint-owned delivery guide](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigtable/#checkpoint-owned-writes) describes the required marker family, transactional routing, recovery conditions, and measured latency. The mode ships as experimental; the assessment did not establish a supported workload for its performance gate.
 
 ## Checkpointed Cloud Tasks creation
 
@@ -135,7 +137,7 @@ CREATE TABLE checkpointed_tasks (
 INSERT INTO checkpointed_tasks SELECT payload FROM generated_tasks;
 ```
 
-Replace the sample endpoint and checkpoint directory, provision the queue, and use a durable checkpoint filesystem shared by the job's processes. The queue must retain task names through the configured recovery window; the creating identity also needs permission to read queue settings for the default retention check. The synthetic `datagen` input shows the configuration, not event deduplication. The [Cloud Tasks checkpointed-creation guide](https://flink-gcp.github.io/flink-connector-gcp/1.1/docs/connectors/table/cloudtasks/#checkpointed-task-creation) covers the recovery prerequisites and the matching DataStream options. Recovery must retain the latest checkpoint and the sink's mapped committer state. Dropping that state, including by restoring with `allowNonRestoredState`, can lose checkpointed tasks that have not yet been created.
+Replace the sample endpoint and checkpoint directory, provision the queue, and use a durable checkpoint filesystem shared by the job's processes. The queue must retain task names through the configured recovery window; the creating identity also needs permission to read queue settings for the default retention check. The synthetic `datagen` input shows the configuration, not event deduplication. The [Cloud Tasks checkpointed-creation guide](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/cloudtasks/#checkpointed-task-creation) covers the recovery prerequisites and the matching DataStream options. Recovery must retain the latest checkpoint and the sink's mapped committer state. Dropping that state, including by restoring with `allowNonRestoredState`, can lose checkpointed tasks that have not yet been created.
 
 This mode protects **task creation**, not handler execution. Cloud Tasks can dispatch a created task more than once, so the handler still needs an idempotent operation or its own deduplication record. Tasks become visible after their owning checkpoint completes; the measured DataStream runs kept up at the rates tested but added most of a checkpoint interval to visibility latency. If records already have stable task IDs, the default writer can collapse duplicate creations within the queue's name-retention window without waiting for a checkpoint.
 
@@ -143,7 +145,7 @@ This mode protects **task creation**, not handler execution. Cloud Tasks can dis
 
 All five connectors now report configured Google Cloud resources through Flink's FLIP-314 lineage metadata. For example, a BigQuery sink can identify a configured table, a Pub/Sub source can identify its subscriptions, and a Cloud Tasks sink can identify a fixed queue. These identities describe resources known when the job graph is built; a per-record destination chosen later cannot be inferred from that graph.
 
-On Flink 2.2 and 2.3, a configured job-status listener can receive the metadata. On Flink 1.20, the vertices can be inspected directly but are not delivered to listeners automatically. The connectors provide resource metadata; an exporter or lineage service is a separate component. The [lineage guide](https://flink-gcp.github.io/flink-connector-gcp/1.1/docs/connectors/lineage/) lists the resource identities and coverage limits.
+On Flink 2.2 and 2.3, a configured job-status listener can receive the metadata. On Flink 1.20, the vertices can be inspected directly but are not delivered to listeners automatically. The connectors provide resource metadata; an exporter or lineage service is a separate component. The [lineage guide](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/lineage/) lists the resource identities and coverage limits.
 
 ## Other changes
 
@@ -151,6 +153,6 @@ BigQuery's Table source pushes more bounded-scan filters to the service: binary 
 
 Bigtable Change Streams selected-cell mode now accepts full-column deletes. Bigtable's async function now completes a result when its timeout fires between retry attempts, and Bigtable and Spanner model constructors accept immutable lists. Spanner's `ChildPartitionsEvent` also reports a null child as a clear argument error.
 
-The documentation site now keeps separate [1.1](https://flink-gcp.github.io/flink-connector-gcp/1.1/) and [1.0](https://flink-gcp.github.io/flink-connector-gcp/1.0/) pages alongside Development. Use the 1.1 pages for the code in this release: Development follows `main` and can describe features that have not shipped. The [release notes](https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.1.0) have the complete highlight list and downloads.
+The documentation site hosts the two most recent minor versions and Development. The 1.1 pages remain in [the v1.1.0 source](https://github.com/flink-gcp/flink-connector-gcp/tree/v1.1.0/docs/content). The [release notes](https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.1.0) have the complete highlight list and downloads.
 
 This is an independent open-source project. It is not affiliated with, endorsed by, or supported by the Apache Software Foundation or Google. Apache Flink, Flink, and the Flink logo are trademarks of the Apache Software Foundation.

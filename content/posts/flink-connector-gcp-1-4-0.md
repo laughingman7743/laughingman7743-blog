@@ -16,6 +16,8 @@ The release also fixes incomplete Firestore Enterprise reads and adds an option 
 - [Version 1.4 documentation][docs]
 - [Source at v1.4.0][source]
 
+Links below to individual documentation pages open the latest release, which may describe later changes.
+
 The Maven group remains `io.github.flink-gcp`.
 Use `1.4.0` with Flink 2.2 or 2.3, and `1.4.0-1.20` with Flink 1.20 LTS.
 For SQL deployments, put the matching `flink-sql-connector-gcp-*` JAR in Flink's `lib/` directory.
@@ -260,7 +262,7 @@ Before downgrading, disable it and let one checkpoint complete, then restore tha
 
 The Pub/Sub documentation no longer recommends adding `withIdleness(...)`.
 The reported Flink timer behavior can mark a split idle while its records are delayed by slow downstream processing, allowing a watermark to pass them and event-time operators to discard them as late.
-The [1.4 watermark-alignment guide][pubsub-watermarks] links the upstream issue and describes the alternative configuration and its limits.
+The [watermark-alignment guide][pubsub-watermarks] links the upstream issue and describes the alternative configuration and its limits.
 Jobs following the earlier recommendation should review that section before retaining the setting.
 
 ### Dependencies and Java runtime
@@ -277,24 +279,24 @@ It is not affiliated with, endorsed by, or supported by the Apache Software Foun
 Apache Flink, Flink, and the Flink logo are trademarks of the Apache Software Foundation.
 
 [release]: https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.4.0
-[docs]: https://flink-gcp.github.io/flink-connector-gcp/1.4/
+[docs]: https://github.com/flink-gcp/flink-connector-gcp/tree/v1.4.0/docs/content
 [source]: https://github.com/flink-gcp/flink-connector-gcp/tree/v1.4.0
 [previous]: https://blog.laughingman7743.org/posts/flink-connector-gcp-1-3-0/
-[firestore]: https://flink-gcp.github.io/flink-connector-gcp/1.4/docs/connectors/table/firestore/
-[datastore]: https://flink-gcp.github.io/flink-connector-gcp/1.4/docs/connectors/table/datastore/
+[firestore]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/firestore/
+[datastore]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/datastore/
 [projection-evidence]: https://github.com/flink-gcp/flink-connector-gcp/blob/v1.4.0/docs/adr/0179-the-firestore-table-sink-writes-one-collection-keyed-by-document-id.md
-[bigquery-fileloads]: https://flink-gcp.github.io/flink-connector-gcp/1.4/docs/connectors/datastream/bigquery/#file-loads
-[bigquery-serialization]: https://flink-gcp.github.io/flink-connector-gcp/1.4/docs/connectors/datastream/bigquery/
+[bigquery-fileloads]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigquery/#file-loads
+[bigquery-serialization]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigquery/
 [uploader-evidence]: https://github.com/flink-gcp/flink-connector-gcp/blob/v1.4.0/docs/adr/evidence/0195-fileloads-staging-uploader-2021.md
-[bigquery-table]: https://flink-gcp.github.io/flink-connector-gcp/1.4/docs/connectors/table/bigquery/#source
-[bigquery-encryption]: https://flink-gcp.github.io/flink-connector-gcp/1.4/docs/connectors/datastream/bigquery/#customer-managed-encryption-keys
+[bigquery-table]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigquery/#source
+[bigquery-encryption]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigquery/#customer-managed-encryption-keys
 [iceberg]: https://github.com/flink-gcp/flink-connector-gcp/blob/v1.4.0/docs/adr/0202-the-bigquery-sink-writes-iceberg-managed-tables-without-detecting-them.md
-[spanner-cache]: https://flink-gcp.github.io/flink-connector-gcp/1.4/docs/connectors/table/spanner/#full-lookup-cache
-[pubsub-dedup]: https://flink-gcp.github.io/flink-connector-gcp/1.4/docs/connectors/datastream/pubsub/#restore-deduplication
+[spanner-cache]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/spanner/#full-lookup-cache
+[pubsub-dedup]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/pubsub/#restore-deduplication
 [firestore-recovery]: https://github.com/flink-gcp/flink-connector-gcp/blob/v1.4.0/docs/adr/evidence/0204-firestore-fault-sequence-findings-2147.md
 [bigquery-recovery]: https://github.com/flink-gcp/flink-connector-gcp/blob/v1.4.0/docs/adr/evidence/0195-fileloads-uploader-recovery-2034.md
 [pubsub-recovery]: https://github.com/flink-gcp/flink-connector-gcp/blob/v1.4.0/docs/adr/evidence/0198-pubsub-restore-deduplication-trial-findings-2127.md
 [compatibility]: https://github.com/flink-gcp/flink-connector-gcp/blob/v1.4.0/docs/adr/0199-public-api-compatibility-follows-the-google-cloud-libraries.md
-[pubsub-tuning]: https://flink-gcp.github.io/flink-connector-gcp/1.4/docs/connectors/datastream/pubsub/#tuning
-[upgrade]: https://flink-gcp.github.io/flink-connector-gcp/1.4/docs/connectors/#upgrading-the-connector
-[pubsub-watermarks]: https://flink-gcp.github.io/flink-connector-gcp/1.4/docs/connectors/datastream/pubsub/#watermark-alignment
+[pubsub-tuning]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/pubsub/#tuning
+[upgrade]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/#upgrading-the-connector
+[pubsub-watermarks]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/pubsub/#watermark-alignment

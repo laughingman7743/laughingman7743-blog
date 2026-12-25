@@ -1,8 +1,8 @@
 +++
-title = "The Spanner connector in flink-connector-gcp, part three of the connector series"
-description = "This is the third post in the flink-connector-gcp series, about the Apache Flink connectors for Google Cloud I released as 1.0.0. The release post introduces the project, and..."
+title = "Flink Spanner connector: change streams to BigQuery, snapshot reads, and lookup joins"
+description = "An Apache Flink connector for Spanner: replicate change streams to BigQuery in one SQL job, read a table at one snapshot, and enrich streams with lookup joins."
 date = 2026-09-04T00:16:31+09:00
-updated = 2026-09-05T21:15:04+09:00
+updated = 2026-12-25T21:44:51+09:00
 draft = false
 
 [taxonomies]
@@ -13,10 +13,12 @@ hatena_url = "https://laughingman7743.hatenablog.com/entry/2026/09/04/001631"
 +++
 This is the third post in the [flink-connector-gcp](https://github.com/flink-gcp/flink-connector-gcp) series, about the Apache Flink connectors for Google Cloud I released as 1.0.0. [The release post](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-0-0/) introduces the project, and the earlier posts cover [BigQuery](https://blog.laughingman7743.org/posts/flink-connector-gcp-bigquery/) and [Pub/Sub](https://blog.laughingman7743.org/posts/flink-connector-gcp-pubsub/).
 
-This post follows Spanner changes into BigQuery, both as a current-row replica and as append-only history. It also covers the move from JDBC to the native client, change-stream state, mutation writes, snapshot reads, lookup joins, and batch limits.
+This post covers the Flink Spanner connector. It follows Spanner changes into BigQuery, both as a current-row replica and as append-only history. It also covers the move from JDBC to the native client, change-stream state, mutation writes, snapshot reads, lookup joins, and batch limits.
+
+I wrote this post for 1.0.0 and updated it on 2026-12-25 for 1.6.0. Measurements and comparisons with other projects keep the dates given in the text.
 
 - Documentation: <https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/spanner/>
-- Maven: `io.github.flink-gcp:flink-connector-gcp-spanner:1.0.0` (`1.0.0-1.20` for Flink 1.20); for the SQL client, the `flink-sql-connector-gcp-spanner` uber-jar from the [release page](https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.0.0) goes into `lib/`
+- Maven: `io.github.flink-gcp:flink-connector-gcp-spanner:1.6.0` (`1.6.0-1.20` for Flink 1.20); for the SQL client, the `flink-sql-connector-gcp-spanner` uber-jar from the [release page](https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.6.0) goes into `lib/`
 
 ## From a JDBC dialect to the native client
 
@@ -47,7 +49,7 @@ CREATE CHANGE STREAM order_changes FOR Orders
 OPTIONS (value_capture_type = 'NEW_ROW_AND_OLD_VALUES');
 ```
 
-The Flink job uses three statements copied verbatim from the [source-backed example](https://flink-gcp.github.io/flink-connector-gcp/docs/examples/bigquery/#spanner-cdc-from-either-route). CI validates the site's Flink SQL through the planner and executes its GoogleSQL examples against a Spanner emulator. The source table exposes three ordering coordinates as metadata:
+The Flink job uses three statements copied verbatim from the [source-backed example](https://flink-gcp.github.io/flink-connector-gcp/docs/examples/bigquery/#spanner-cdc-from-either-route). CI validates the site's Flink SQL through the planner and executes its GoogleSQL examples against a Spanner emulator. The source fills three ordering coordinates into physical columns, on deletes as well as other changes:
 
 ``` sql
 SET 'execution.checkpointing.interval' = '1 min';
@@ -56,9 +58,9 @@ CREATE TABLE order_changes (
   OrderId BIGINT,
   Customer STRING,
   Status STRING,
-  commit_timestamp TIMESTAMP_LTZ(9) METADATA FROM 'commit-timestamp' VIRTUAL,
-  record_sequence STRING METADATA FROM 'sequence' VIRTUAL,
-  mod_number INT METADATA FROM 'mod-number' VIRTUAL,
+  commit_timestamp TIMESTAMP_LTZ(9) NOT NULL,
+  record_sequence STRING NOT NULL,
+  mod_number INT NOT NULL,
   PRIMARY KEY (OrderId) NOT ENFORCED
 ) WITH (
   'connector' = 'spanner',
@@ -69,6 +71,10 @@ CREATE TABLE order_changes (
   'scan.mode' = 'change-stream',
   'scan.change-stream.name' = 'order_changes',
   'scan.change-stream.changelog-mode' = 'upsert',
+  -- Physical columns the source fills on every row, a delete included.
+  'scan.change-stream.commit-timestamp-column' = 'commit_timestamp',
+  'scan.change-stream.sequence-column' = 'record_sequence',
+  'scan.change-stream.mod-number-column' = 'mod_number',
   'scan.startup.mode' = 'latest'
 );
 ```
@@ -89,6 +95,7 @@ CREATE TABLE current_orders (
   'dataset' = 'analytics',
   'table' = 'current_orders',
   'sink.cdc.enabled' = 'true',
+  'sink.ordering-mode' = 'per-table',
   'sink.create-disposition' = 'create-if-needed',
   'sink.cdc.max-staleness' = '10 min'
 );
@@ -117,7 +124,9 @@ For jobs that prioritize event-time processing over replication fidelity, the do
 
 The sequence coordinates let BigQuery handle replays and out-of-order arrival. Where they order two changes, an older replay cannot overwrite the newer value. This makes an at-least-once transport usable for the replica.
 
-They cannot create a total order that Spanner does not expose. Transactions updating disjoint column sets of one row can have equal coordinates. BigQuery resolves those ties by ingestion order.
+The first version of this example read the coordinates as metadata columns. Flink then gives each delete the coordinates of the change it deletes and drops the delete of a key the job has not seen. The physical columns avoid both on Flink 2.x. Flink 1.20 still behaves the old way, so the sink also sets `sink.ordering-mode` to `per-table`, which commits a key's changes in the order the sink subtask receives them. On 1.20 a delete can still lose after a failure or an append that timed out.
+
+The coordinates cannot create a total order that Spanner does not expose. Transactions updating disjoint column sets of one row can have equal coordinates. BigQuery resolves those ties by ingestion order.
 
 The source starts at `latest`, so a fresh job captures changes committed after startup. An already populated table needs an initial snapshot followed by a handoff to a timestamp start; that bootstrap is outside this example. The result is an analytics replica of current row contents, without a byte-for-byte or transactionally consistent copy of the Spanner database.
 
@@ -127,7 +136,7 @@ Install `flink-sql-connector-gcp-spanner` and `flink-sql-connector-gcp-bigquery`
 
 The replica replaces each key's previous state. Other analytics needs that history: what changed and when, how often an order changed status, how long transitions took, or the input for a slowly changing dimension. The change stream already carries those events. To keep them, the job appends them to BigQuery instead of overwriting the previous row.
 
-This history pattern requires a DataStream job in this connector. SQL's `scan.mode = 'change-stream'` exposes a changelog, but SQL expressions cannot access row kind to turn each change into a plain inserted log record. An append-only destination therefore rejects the updating query during planning.
+On Flink 1.20 and 2.2, this history pattern requires a DataStream job. SQL's `scan.mode = 'change-stream'` exposes a changelog, but SQL expressions there cannot access row kind to turn each change into a plain inserted log record. An append-only destination therefore rejects the updating query during planning. Flink 2.3 adds a `TO_CHANGELOG` function for that conversion, which this post does not cover.
 
 The DataStream deserializer receives changes before the Table layer interprets them as a changelog. Each typed `DataChangeRecord` contains the commit timestamp, table, modification type, transaction id and record sequence, plus each mod's keys, new values and old values as normalized JSON. Emitting one row per mod makes these fields ordinary data columns.
 
@@ -141,13 +150,13 @@ Delivery remains at-least-once, so the history can contain duplicates. Each outp
 
 Spanner divides a change stream into partitions that split and merge over time. Each partition is a streaming query whose child-partition records identify the tokens to read next. The source must track this lineage, retaining every token and waiting for all parents before reading a child. Where that state lives determines much of the connector's operational work.
 
-This connector keeps the partition ledger entirely in Flink checkpoints. The coordinator begins with the null partition token and schedules a child only after every parent naming it has finished. It checkpoints the unfinished topology. Finished parents remain as compact proofs until their children can be scheduled, then are removed.
+This connector keeps the partition ledger entirely in Flink checkpoints. The coordinator begins with the null partition token and schedules a child only after every parent naming it has finished. Since 1.5.0, by default, it also waits for a later checkpoint when a parent emitted records and the source runs at a parallelism above one. If the job has not completed any checkpoint, that wait ends after ten minutes. It checkpoints the unfinished topology. Finished parents remain as compact proofs until their children can be scheduled, then are removed.
 
 No metadata table is created, and progress tracking needs no write permission. The workload principal needs database read access, `spanner.databases.select` and the client's session permissions. A checkpoint restore brings the partition ledger back with the job.
 
 Apache Beam's `SpannerIO.readChangeStream`, used by Google's Dataflow templates, instead creates a partition metadata table in a designated Spanner database. I checked this against Google's Dataflow connector documentation on 2026-09-03. That table is an additional stateful resource to provision, grant write access to and clean up.
 
-The source uses each record's Spanner commit timestamp as its Flink event timestamp. The coordinator owns one watermark: the minimum across all unfinished partitions, including discovered, queued and running partitions. It broadcasts that value to every reader.
+The source uses each record's Spanner commit timestamp as its Flink event timestamp. The coordinator owns one watermark: the minimum across every partition that a completed checkpoint has not yet seen finish, including discovered, queued and running partitions. While checkpoints complete, it therefore trails the newest changes by about one checkpoint interval. It broadcasts that value to every reader.
 
 Quiet partitions advance through heartbeats, with a default interval of two seconds and a configurable range from one second to five minutes. They are not marked idle, because removing them from the minimum could make later records from those partitions late.
 
@@ -161,11 +170,11 @@ The change stream retains records for the period configured in its DDL. Restorin
 
 Before releasing readers, the coordinator reads stream metadata and logs its watch scope, effective retention and value-capture type. It warns about an explicit watched-column list, since newly added columns will not be included automatically, and rejects unsupported partition modes at startup.
 
-The change-stream API is `@PublicEvolving` and may change in a minor release, with changes announced in release notes. The rest of the connector is frozen by the japicmp gate described in the release post.
+The change-stream API is `@PublicEvolving` and may change in a minor release, with changes announced in release notes. The release notes list incompatible changes to the rest of the connector as well.
 
 ## A sink where the mutation names its own table
 
-The sink is configured with a database. Its serializer returns a Spanner `Mutation`, which names the target table, so one sink can write to every table the serializer chooses. The other four connectors take destination resolvers on their builders. Spanner needs none because the mutation already carries the routing information.
+The sink is configured with a database. Its serializer returns a Spanner `Mutation`, which names the target table, so one sink can write to every table the serializer chooses. The BigQuery, Pub/Sub, Cloud Tasks and Bigtable sinks take destination resolvers on their builders. Spanner needs none because the mutation already carries the routing information.
 
 The sink calls `batchWriteAtLeastOnce` with one mutation per mutation group. Spanner reports status per group, so each rejection identifies one input record. The sink can retry, route or fail that record individually. A plain commit would reject the entire batch for one bad row.
 
@@ -192,7 +201,7 @@ Spanner's batch write has no replay protection: the service documents that a mut
 
 SQL selects the operation from the DDL. A declared primary key produces an upsert sink using `insertOrUpdate`, with deletes built from the declared key columns. A keyless table accepts only insert input and uses `insert`, preserving duplicate-key errors rather than assuming an unknown physical key supports upserts.
 
-Idempotence of an individual mutation does not guarantee the latest value wins. The writer uses separate mutation groups, which Spanner may apply in an unspecified order. Successive writes to one key can therefore finish out of input order. This affects pipelines writing to Spanner; the earlier replication example writes to BigQuery.
+Idempotence of an individual mutation does not guarantee the latest value wins. The writer uses separate mutation groups, which Spanner may apply in an unspecified order. By default, successive writes to one key can therefore finish out of input order. Since 1.3.0, `'sink.ordering-mode' = 'per-key'` makes each sink subtask apply them in the order it receives them, although an attempt that timed out on the client can still be applied late by the service. This affects pipelines writing to Spanner; the earlier replication example writes to BigQuery.
 
 ## Reading a table at one snapshot
 
@@ -208,7 +217,7 @@ Two options reduce a backfill's impact on serving traffic. `rpcPriority(LOW)` co
 
 In August 2026, the gated suite exercised Data Boost end to end on a 100-processing-unit `STANDARD` instance, the cheapest edition. That run confirmed that a Data Boost backfill does not require an edition upgrade from `STANDARD`.
 
-SQL scans push projection into the requested columns and convert predicates on consecutive primary-key columns to exact key ranges. Flink evaluates the remaining predicates. `scan.index` selects a secondary index, checked against live metadata at the scan snapshot. Broader filter pushdown is planned for the [v1.1.0 milestone](https://github.com/flink-gcp/flink-connector-gcp/milestone/10).
+SQL scans push projection into the requested columns and convert predicates on consecutive primary-key columns to key ranges. Flink evaluates the remaining predicates, and rechecks comparisons on `TIMESTAMP_LTZ` key columns with a precision below nine. `scan.index` selects a secondary index, checked against live metadata at the scan snapshot.
 
 ## Lookup joins from plain SQL
 
@@ -259,11 +268,11 @@ LEFT JOIN accounts FOR SYSTEM_TIME AS OF e.proc_time AS a
   ON e.account = a.account AND e.region = a.region;
 ```
 
-The join equality must include every declared primary-key column because a point read needs the complete key. Composite keys are encoded in `PRIMARY KEY` declaration order, regardless of the join-predicate order. That declaration must match the physical Spanner primary key or the lookup will address a different key.
+With `NONE` or `PARTIAL` caching, the join equality must include every declared primary-key column because a point read needs the complete key. Composite keys are encoded in `PRIMARY KEY` declaration order, regardless of the join-predicate order. That declaration must match the physical Spanner primary key or the lookup will address a different key.
 
-The `WITH` options control lookup behavior. `lookup.async` selects asynchronous rather than synchronous point reads. The lookup cache uses Flink's standard `NONE` and `PARTIAL` modes, with expiry, size and missing-key settings. I generally use `PARTIAL` with a write expiry such as the example's ten minutes. Frequently read keys stay cached, at the cost of up to that much staleness.
+The `WITH` options control lookup behavior. `lookup.async` selects asynchronous rather than synchronous point reads. The lookup cache uses Flink's standard modes. `PARTIAL` has expiry, size and missing-key settings. I generally use `PARTIAL` with a write expiry such as the example's ten minutes. Frequently read keys stay cached, at the cost of up to that much staleness.
 
-The source rejects `FULL` because a scan-backed cache would require snapshot and refresh semantics it does not provide. The next connector in the series, Bigtable, offers that mode.
+Since 1.4.0, the connector also supports `FULL`, which loads the whole table into memory through the snapshot scan and reloads it on a schedule. It suits a small table that is joined far more often than it changes. [The 1.4.0 post](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-4-0/) introduces it.
 
 `lookup.max-retries` retries `ABORTED`, `DEADLINE_EXCEEDED` and `UNAVAILABLE`. Of these, the client library retries only `UNAVAILABLE`, so the connector option supplies further attempts for the other two. It excludes `RESOURCE_EXHAUSTED`: the client already retries that status while respecting the server-requested delay, which an immediate connector retry would undermine.
 
@@ -303,9 +312,9 @@ The measured change-stream recovery run delivered all 5,000 unique mutations aft
 
 ## What's next for this connector
 
-The [v1.1.0 milestone](https://github.com/flink-gcp/flink-connector-gcp/milestone/10) extends bounded-scan filter pushdown. Further work is driven by reports, especially from workloads unlike mine: <https://github.com/flink-gcp/flink-connector-gcp/issues.>
+Further work is driven by reports, especially from workloads unlike mine: <https://github.com/flink-gcp/flink-connector-gcp/issues>
 
-The next post covers Bigtable: lookup joins with a full-table cache, change streams, and the write extensions planned for v1.1.0.
+[The next post](https://blog.laughingman7743.org/posts/flink-connector-gcp-bigtable/) covers Bigtable: lookup joins with a full-table cache and change streams.
 
 ------------------------------------------------------------------------
 

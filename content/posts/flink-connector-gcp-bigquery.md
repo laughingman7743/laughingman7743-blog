@@ -1,8 +1,8 @@
 +++
-title = "The BigQuery connector in flink-connector-gcp, part one of the connector series"
-description = "This is the first of five posts about flink-connector-gcp, the Apache Flink connectors for Google Cloud I released as 1.0.0. The release post explains the motivation, supported..."
+title = "Flink BigQuery connector: streaming writes, free batch loads, and dynamic tables"
+description = "An Apache Flink connector for BigQuery: free batch loads, exactly-once writes, and schema evolution in DataStream and SQL jobs, and per-record tables in DataStream."
 date = 2026-09-02T00:11:29+09:00
-updated = 2026-09-05T20:55:15+09:00
+updated = 2026-12-25T21:44:51+09:00
 draft = false
 
 [taxonomies]
@@ -13,10 +13,12 @@ hatena_url = "https://laughingman7743.hatenablog.com/entry/2026/09/02/001129"
 +++
 This is the first of five posts about [flink-connector-gcp](https://github.com/flink-gcp/flink-connector-gcp), the Apache Flink connectors for Google Cloud I released as 1.0.0. [The release post](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-0-0/) explains the motivation, supported Flink versions, and testing.
 
-This post covers BigQuery's three write methods, a multi-tenant ingestion pipeline, the bounded source, and defaults informed by measurements against the real service.
+This post covers the Flink BigQuery connector: its three write methods, a multi-tenant ingestion pipeline, the bounded source, and defaults informed by measurements against the real service.
+
+I wrote this post for 1.0.0 and updated it on 2026-12-25 for 1.6.0. Measurements and comparisons with other projects keep the dates given in the text.
 
 - Documentation: <https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigquery/>
-- Maven: `io.github.flink-gcp:flink-connector-gcp-bigquery:1.0.0` (`1.0.0-1.20` for Flink 1.20)
+- Maven: `io.github.flink-gcp:flink-connector-gcp-bigquery:1.6.0` (`1.6.0-1.20` for Flink 1.20)
 
 When I surveyed the [Dataproc-maintained BigQuery connector](https://github.com/GoogleCloudDataproc/flink-bigquery-connector) in July 2026, it was actively developed but lacked two features I needed. Each sink wrote to one fixed table, and schema changes required a job redeployment. Dynamic destinations and schema evolution became central to this connector.
 
@@ -50,7 +52,7 @@ The project evaluated [FLIP-171](https://cwiki.apache.org/confluence/spaces/FLIN
 
 Each writer reuses one buffered stream per active destination across checkpoints. Google's guidance discourages calling `CreateWriteStream` at checkpoint frequency, and the API has a quota of 10,000 calls per hour per project and region.
 
-`FlushRows` is naturally idempotent: flushing an already-flushed offset returns `ALREADY_EXISTS`. A restarted committer can therefore retry without deterministic-ID machinery and can run at the sink's full parallelism.
+`FlushRows` is naturally idempotent: repeating a flush at the same offset succeeds, and flushing below an already-flushed offset returns `ALREADY_EXISTS`, which the committer treats as done. A restarted committer can therefore retry without deterministic-ID machinery and can run at the sink's full parallelism.
 
 The two modes have different failure risks. At-least-once keeps the sink ahead of source acknowledgment, so discarding operator state can duplicate rows but cannot lose them. Exactly-once puts visibility and source acknowledgment in the same commit phase without an atomic operation spanning both. Discarding state during a redeploy can then lose up to one checkpoint's data.
 
@@ -63,17 +65,14 @@ The later `FILE_LOADS` section covers its ingestion costs and checkpoint-related
 The pipeline that motivated these features receives events from many tenants and writes to one BigQuery table per tenant. Tenants can appear or disappear without a job redeployment. That requires per-record routing, table creation on first write, schema evolution, and a destination for unroutable records. The sink combines all four:
 
 ``` java
-Map<String, TableDestination> tablesByTenant = new HashMap<>();
-
 BigQuerySink.<OrderEvent>builder()
         .destinationResolver(
                 (event, context) -> {
                     if (!event.hasKnownTenant()) {
                         return UnroutableRecord.of(event.deadLetterPayload(), "Unknown tenant");
                     }
-                    return tablesByTenant.computeIfAbsent(
-                            event.tenantId(),
-                            id -> TableDestination.of("my-project", "my_dataset", "orders_" + id));
+                    return TableDestination.of(
+                            "my-project", "my_dataset", "orders_" + event.tenantId());
                 })
         .serializer(new OrderEventProtoSerializer())
         .tableCreateOptions(
@@ -93,9 +92,9 @@ BigQuerySink.<OrderEvent>builder()
 
 This composite adapts the [source-backed examples](https://flink-gcp.github.io/flink-connector-gcp/docs/examples/dynamic-destinations/), which CI compiles. The combination is mine.
 
-**Routing.** The resolver runs once per record, before serialization, on the writer's hot path. It must be serializable, deterministic and cheap. Caching `TableDestination` values, as above, is the documented pattern.
+**Routing.** The resolver runs once per record, before serialization, on the writer's hot path. It must be serializable, deterministic and cheap. Equal `TableDestination` values share one writer, so the resolver can build them on demand. A resolver that caches them needs a bounded cache, because evicting an idle writer does not clear it.
 
-Each active destination has its own writer state, including a stream writer for the Storage Write API methods. Destinations are evicted after an idle timeout, one hour by default, so tenant churn does not leave connections accumulating indefinitely.
+Each active destination has its own writer state, including a stream writer for the Storage Write API methods. Destinations are evicted after an idle timeout, so tenant churn does not leave connections or files open indefinitely. The default is one hour for the Storage Write API methods and one minute for `FILE_LOADS`.
 
 For a record it cannot place, the resolver returns an `UnroutableRecord` containing a payload and reason. That result reaches the failure handler. A bare `null` is always fatal, preventing a drop policy from concealing a routing bug.
 
@@ -132,12 +131,15 @@ BigQuerySink.<OrderEvent>builder()
         .writeMethod(WriteMethod.FILE_LOADS)
         .destinationResolver(...)   // unchanged
         .serializer(serializer)     // unchanged
+        // keep tableCreateOptions, schemaUpdateOptions and failureHandler from above
         .fileLoadsOptions(
                 FileLoadsOptions.builder()
                         .stagingPath("gs://my-staging-bucket/flink-loads")
                         .build())
         .build();
 ```
+
+Keep `schemaUpdateOptions(...)` when switching. With schema updates disabled, `FILE_LOADS` does not fail on a field the table lacks: it logs a warning once per destination at each commit, and BigQuery ignores the field.
 
 `FILE_LOADS` provides exactly-once delivery through precise file references and deterministic job IDs. Each load names the exact file URIs emitted by the writers, never a bucket prefix that could include files from failed attempts. The job ID hashes the destination and file list. After a crash, a retry reattaches to the existing load job instead of submitting a second load.
 
@@ -159,23 +161,27 @@ The checkpoint interval determines load-job quota use. A standard table allows 1
 
 Multiple destinations also consume the project quota. At a 3-minute interval, one destination needs 480 load jobs per day. Two hundred active destinations use about 96,000 of the project's 100,000 daily load jobs, leaving little room for retries or other workloads.
 
+If one load job cannot keep up with a table, version 1.6.0 can split a checkpoint's files across smaller jobs that run in parallel. [The 1.6.0 post](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-6-0/) shows how to set the size and what it costs in quota.
+
 The connector rejects intervals below 2 minutes when building the graph and warns below 5 minutes. Lowering that guard requires an explicit opt-in for short-lived jobs. Pipelines needing visibility within seconds should use the Storage Write API methods; `FILE_LOADS` accepts minutes of latency for free ingestion.
 
 ## Reading a table back out
 
-The Storage Read API source is a bounded FLIP-27 source. It can run inside a streaming job, for example to load a dimension table for a broadcast join, and finishes when it has read the table. There is no unbounded or CDC source, and none is planned: BigQuery exposes no changelog primitive on which to build one.
+The Storage Read API source is a bounded FLIP-27 source. It can run inside a streaming job, for example to load a dimension table for a broadcast join, and finishes when it has read the table. There is no unbounded or CDC source. BigQuery exposes a table's change history through functions that each query a bounded time range, so a continuous source would have to poll them. An [open issue](https://github.com/flink-gcp/flink-connector-gcp/issues/2001) will decide whether to build one.
 
 A split stores one session read stream and the number of rows already consumed. Recovery resumes the read at that offset using the API's own mechanism. Readers request another stream as soon as they finish one, so requesting more streams than subtasks can help balance the work.
 
 BigQuery decides the actual stream count. Measurements in August 2026 produced 936 streams for a 910 GB table and always 1 for a small table, regardless of how many were requested.
 
-BigQuery charges for bytes scanned by a read session and stores columns separately. `selectedFields`, the equivalent of Table API projection pushdown, avoids scanning unused columns. `rowRestriction` filters rows before transfer. Reading a view first executes it as a query, incurring both query-scan and result-read charges, so pruning needs to happen inside that query.
+BigQuery charges for bytes scanned by a read session and stores columns separately. `selectedFields`, the equivalent of Table API projection pushdown, avoids scanning unused columns. `rowRestriction` filters rows before transfer. The Storage Read API cannot read a view. To read one, give the source a query with `query(...)`, or opt in to `materializeViews()`, which generates the query. Either way BigQuery charges for the query's scan and again for reading its result, so prune columns and rows inside a query you write.
 
 The source uses Avro on the wire. In the comparison with Arrow, constructing individual records from Arrow was 34% slower than decoding Avro directly, and the Arrow representation was 84% larger on the wire. Arrow's advantage depends on avoiding individual row materialization, while Flink requires the source to produce records. The connector therefore retained Avro.
 
+Since 1.5.0, a BigQuery table can also be the dimension table of a SQL lookup join. The connector loads the table into memory and reloads it on a schedule, because the Storage Read API has no point read. [The 1.5.0 post](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-5-0/) works through an example.
+
 ## Change data capture
 
-With `sink.cdc.enabled`, the Table API sink accepts an upsert changelog and writes `UPSERT` and `DELETE` mutations through the Storage Write API's CDC support. The `_CHANGE_SEQUENCE_NUMBER` pseudocolumn controls ordering. It contains one to four slash-separated hexadecimal sections, compared as unsigned numbers by BigQuery.
+With `sink.cdc.enabled`, the Table API sink accepts an upsert changelog and writes `UPSERT` and `DELETE` mutations through the Storage Write API's CDC support. The `_CHANGE_SEQUENCE_NUMBER` pseudocolumn controls ordering, and since 1.3.0 the sink requires every CDC table to supply it. It contains one to four slash-separated hexadecimal sections, compared as unsigned numbers by BigQuery.
 
 Built-in sequence profiles derive these values from Debezium PostgreSQL and MySQL metadata, TiCDC commit timestamps, and Spanner commit-timestamp coordinates. The API remains experimental while an upstream question about exposing Debezium source metadata to sequence providers is resolved.
 
@@ -187,19 +193,21 @@ The [configuration reference](https://flink-gcp.github.io/flink-connector-gcp/do
 
 - **Staging file roll size (16 MiB).** In the August 2026 measurement, loading 769 MiB took 15.0 s with 2 MiB files, 8.3 s with 8 MiB files, and 16.9 s with 128 MiB files. Load times were lowest near 8 MiB; making files smaller did not keep improving them. The default is 16 MiB because file size also determines how much one destination can load within the 10,000-URI job limit: about 156 GiB at 16 MiB, compared with 78 GiB at 8 MiB.
 - **Zstandard staging compression.** Compression runs on the task thread and directly affects throughput. Across 2,000,000 rows, deflate took 11,436 ms and zstandard 3,182 ms. Zstandard's output was only 1.8% larger, so the choice mainly reduced CPU cost.
-- **Parquet staging as opt-in.** Parquet used 0.785x the bytes of Avro across a 64x range of file sizes. Below 256 MiB of input per load job, however, it loaded several times slower, with a sharp improvement at that threshold. A streaming checkpoint's load is usually smaller. Parquet is therefore suited to batch workloads where each destination's per-commit volume clearly exceeds 256 MiB.
+- **Parquet staging as opt-in.** For one measured row shape, Parquet used 0.785x the bytes of Avro across a 64x range of file sizes. Below 256 MiB of input per load job, however, it loaded 1.3 to 3.5 times slower, with a sharp improvement at that threshold. A streaming checkpoint's load is usually smaller. Parquet is therefore suited to batch workloads where each destination's per-commit volume clearly exceeds 256 MiB.
 - **`maxInflightRequests` at 100 where the SDK defaults to 1000.** The default stream multiplexes appends over a shared pool that grows when connections appear busy. At the SDK default, a connection needs more than 200 queued requests to count as busy, so the pool rarely grows and throughput plateaus. The connector follows Google's guidance to lower the threshold and documents how to restore the SDK default.
 - **Append batch size at 512 KiB.** The default bounds memory and per-record latency. Throughput-oriented jobs can increase it toward the API's 10 MB request cap, at the cost of more buffered bytes per destination and larger retry units.
 
-The newest option, added days before release, limits staging files finalized concurrently by one writer at a checkpoint: `maxConcurrentCheckpointFinalizations`, default 1 and maximum 8. In its sizing measurements, increasing sink parallelism reduced upload time by 77-85%, while writer-local close concurrency of 8 reduced close time by roughly 79-84%. Parallelism remains the first adjustment to try; local concurrency helps when more slots are unavailable.
+Since 1.4.0, each writer also uploads staging files in the background while the task thread keeps encoding rows. [The 1.4.0 post](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-4-0/) covers that change.
+
+A separate option, `maxConcurrentCheckpointFinalizations`, limits the staging files one writer finalizes concurrently at a checkpoint. Its default is 1 and its maximum is 8. In its sizing measurements, increasing sink parallelism reduced upload time by 77-85%, while writer-local close concurrency of 8 reduced close time by roughly 79-84%. Parallelism remains the first adjustment to try; local concurrency helps when more slots are unavailable.
 
 These numbers describe measured workloads, not fixed service behavior. The documentation records the experiments so they can be repeated when a default does not suit another workload.
 
 ## What's next for this connector
 
-The [v1.1.0 milestone](https://github.com/flink-gcp/flink-connector-gcp/milestone/10) extends the Table API source's filter pushdown. The CDC API will also continue to evolve while the Debezium-format question is resolved.
+The CDC API will continue to evolve while the Debezium-format question is resolved.
 
-The next post covers Pub/Sub: metadata columns in both directions, seek-on-start behavior, and ordered delivery. Reports from workloads unlike mine help guide the project: <https://github.com/flink-gcp/flink-connector-gcp/issues>
+[The next post](https://blog.laughingman7743.org/posts/flink-connector-gcp-pubsub/) covers Pub/Sub: metadata columns in both directions, seek-on-start behavior, and ordered delivery. Reports from workloads unlike mine help guide the project: <https://github.com/flink-gcp/flink-connector-gcp/issues>
 
 ------------------------------------------------------------------------
 

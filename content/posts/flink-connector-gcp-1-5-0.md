@@ -15,6 +15,8 @@ Flink SQL jobs can now join a stream to a cached BigQuery, Firestore or Datastor
 
 [Release notes and SQL connector downloads][release] · [Version 1.5 documentation][docs] · [Previous release article][previous]
 
+Links below to individual documentation pages open the latest release, which may describe later changes.
+
 ## Partition handoff in Spanner and Bigtable change streams
 
 The Spanner and Bigtable connectors support change data capture (CDC) by reading change streams.
@@ -276,19 +278,19 @@ If the job fails before the checkpoint, Pub/Sub can redeliver the message and th
 The full upgrade notes also cover unsigned protobuf values and nested schema validation in BigQuery, Bigtable emulator configuration, gRPC shutdown, and an upstream Flink issue affecting restores from unaligned checkpoints. [All upgrade changes and known issues][release]
 
 [release]: https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.5.0
-[docs]: https://flink-gcp.github.io/flink-connector-gcp/1.5/
+[docs]: https://github.com/flink-gcp/flink-connector-gcp/tree/v1.5.0/docs/content
 [previous]: https://blog.laughingman7743.org/posts/flink-connector-gcp-1-4-0/
-[spanner-handoff]: https://flink-gcp.github.io/flink-connector-gcp/1.5/docs/connectors/datastream/spanner/#one-keys-changes-across-a-partition-split-or-merge
-[bigtable-handoff]: https://flink-gcp.github.io/flink-connector-gcp/1.5/docs/connectors/datastream/bigtable/#one-row-keys-changes-across-a-partition-split-or-merge
-[spanner-event-time]: https://flink-gcp.github.io/flink-connector-gcp/1.5/docs/connectors/datastream/spanner/#event-time
-[bq-cdc]: https://flink-gcp.github.io/flink-connector-gcp/1.5/docs/connectors/table/bigquery/#change-data-capture
-[bq-lookup]: https://flink-gcp.github.io/flink-connector-gcp/1.5/docs/connectors/table/bigquery/#lookup
-[firestore-cache]: https://flink-gcp.github.io/flink-connector-gcp/1.5/docs/connectors/table/firestore/#full-lookup-cache
-[datastore-cache]: https://flink-gcp.github.io/flink-connector-gcp/1.5/docs/connectors/table/datastore/#full-lookup-cache
-[pubsub-watermarks]: https://flink-gcp.github.io/flink-connector-gcp/1.5/docs/connectors/table/pubsub/#watermarks-generated-in-the-source
-[bq-sink]: https://flink-gcp.github.io/flink-connector-gcp/1.5/docs/connectors/table/bigquery/#sink-options
+[spanner-handoff]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/spanner/#one-keys-changes-across-a-partition-split-or-merge
+[bigtable-handoff]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigtable/#one-row-keys-changes-across-a-partition-split-or-merge
+[spanner-event-time]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/spanner/#event-time
+[bq-cdc]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigquery/#change-data-capture
+[bq-lookup]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigquery/#lookup
+[firestore-cache]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/firestore/#full-lookup-cache
+[datastore-cache]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/datastore/#full-lookup-cache
+[pubsub-watermarks]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/pubsub/#watermarks-generated-in-the-source
+[bq-sink]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigquery/#sink-options
 [bq-job-user]: https://docs.cloud.google.com/bigquery/docs/access-control#bigquery.jobUser
-[bq-file-loads]: https://flink-gcp.github.io/flink-connector-gcp/1.5/docs/connectors/datastream/bigquery/#file-loads
-[bq-creation]: https://flink-gcp.github.io/flink-connector-gcp/1.5/docs/connectors/table/bigquery/#table-creation
-[upgrade]: https://flink-gcp.github.io/flink-connector-gcp/1.5/docs/connectors/#upgrading-the-connector
+[bq-file-loads]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigquery/#file-loads
+[bq-creation]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigquery/#table-creation
+[upgrade]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/#upgrading-the-connector
 [operator-upgrades]: https://nightlies.apache.org/flink/flink-kubernetes-operator-docs-release-1.16/docs/managing/job-management/#upgrades

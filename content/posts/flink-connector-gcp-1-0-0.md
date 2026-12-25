@@ -1,6 +1,6 @@
 +++
 title = "Releasing flink-connector-gcp 1.0.0, Apache Flink connectors for BigQuery, Pub/Sub, Cloud Tasks, Bigtable, and Spanner"
-description = "I have released flink-connector-gcp 1.0.0: five independent Apache Flink connectors for Google Cloud, covering BigQuery, Cloud Pub/Sub, Cloud Tasks, Bigtable, and Spanner. Each..."
+description = "flink-connector-gcp 1.0.0 brings five Apache Flink connectors for Google Cloud: BigQuery, Pub/Sub, Cloud Tasks, Bigtable, and Spanner, for DataStream and Flink SQL."
 date = 2026-08-31T19:06:04+09:00
 updated = 2026-09-05T20:41:12+09:00
 draft = false

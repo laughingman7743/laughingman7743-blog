@@ -13,8 +13,10 @@ The largest addition is a Firestore connector covering both Native mode and Data
 The release also adds SQL catalogs for BigQuery, Spanner and Bigtable, and lets a Bigtable column family be represented as a map when its qualifiers are not known in advance.
 
 - [Release notes and SQL connector downloads](https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.2.0)
-- [Version 1.2 documentation](https://flink-gcp.github.io/flink-connector-gcp/1.2/)
+- [Version 1.2 documentation](https://github.com/flink-gcp/flink-connector-gcp/tree/v1.2.0/docs/content)
 - [Source at v1.2.0](https://github.com/flink-gcp/flink-connector-gcp/tree/v1.2.0)
+
+Links below to individual documentation pages open the latest release, which may describe later changes.
 
 The Maven group remains `io.github.flink-gcp`.
 Use version `1.2.0` with Flink 2.2 or 2.3, and `1.2.0-1.20` with Flink 1.20.
@@ -41,14 +43,14 @@ Both sources read a snapshot and finish; neither is a change-stream source.
 Both sinks provide at-least-once delivery with checkpointing.
 Replay behavior depends on the write operation and key, and Native-mode writes to the same document are not ordered.
 Those distinctions matter when choosing between loading one row per key, maintaining changing values, and appending records under generated IDs.
-The [Firestore SQL reference](https://flink-gcp.github.io/flink-connector-gcp/1.2/docs/connectors/table/firestore/) and [Datastore SQL reference](https://flink-gcp.github.io/flink-connector-gcp/1.2/docs/connectors/table/datastore/) describe the supported types and delivery constraints.
+The [Firestore SQL reference](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/firestore/) and [Datastore SQL reference](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/datastore/) describe the supported types and delivery constraints.
 The [Firestore connector article](https://blog.laughingman7743.org/posts/flink-connector-gcp-firestore/) covers SQL and DataStream usage in more detail.
 
 ## SQL catalogs from service metadata
 
 Previously, using an existing BigQuery, Spanner or Bigtable table required declaring its schema again in Flink.
 The new catalogs derive that declaration from service metadata.
-For example, the following [BigQuery reference example](https://flink-gcp.github.io/flink-connector-gcp/1.2/docs/connectors/table/bigquery/#catalog) makes the datasets of `my-project` available as Flink databases:
+For example, the following [BigQuery reference example](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigquery/#catalog) makes the datasets of `my-project` available as Flink databases:
 
 ```sql
 CREATE CATALOG bq WITH (
@@ -92,7 +94,7 @@ The default, `merge`, leaves them stored.
 `replace` deletes the family and writes the incoming entries in the same row mutation.
 An empty map under `replace` therefore clears the family; under `merge` it contributes no writes, and a row left with nothing to write is rejected rather than skipped.
 The `aggregate`, `append` and `increment` write modes also accept map families, with their own operation semantics.
-The [map-family reference](https://flink-gcp.github.io/flink-connector-gcp/1.2/docs/connectors/table/bigtable/#map-column-families) covers value types and write-mode restrictions.
+The [map-family reference](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigtable/#map-column-families) covers value types and write-mode restrictions.
 
 ## BigQuery loading and table metadata
 
@@ -107,7 +109,7 @@ A separate fix makes schema evolution patch only the schema, conditioned on the 
 
 Parquet staging files now roll at the row-group boundary expected to be nearest `maxStagingFileBytes`, correcting the previous behavior of rolling at about twice that setting.
 The estimate uses the preceding row group's size, so changing compressibility within a file can still carry it further past the target.
-The [BigQuery DataStream guide](https://flink-gcp.github.io/flink-connector-gcp/1.2/docs/connectors/datastream/bigquery/) explains the load path and its tuning options.
+The [BigQuery DataStream guide](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigquery/) explains the load path and its tuning options.
 
 ## Recovery evidence and smaller fixes
 
@@ -138,7 +140,7 @@ There is one incompatible Java API change: five constants in the `@PublicEvolvin
 Java code referring to an old constant needs to use its replacement.
 The connector still accepts the former SQL keys as deprecated aliases, with a warning naming the new key.
 Use the current keys when updating saved table definitions too: Flink catalogs that serialize table options as properties can treat `schema` and `schema.*` as reserved keys and lose them.
-The [Spanner migration notes](https://flink-gcp.github.io/flink-connector-gcp/1.2/docs/connectors/table/spanner/#former-option-keys) explain that distinction.
+The [Spanner migration notes](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/spanner/#former-option-keys) explain that distinction.
 
 Two configurations also fail earlier than they did in 1.1.0.
 Pub/Sub sink retry settings that the SDK publisher would reject on a TaskManager are now rejected before job submission.
@@ -146,7 +148,7 @@ Spanner and Bigtable lookup tables reject a negative `lookup.partial-cache.max-r
 
 For SQL jobs with updates or deletes, the Table connector references also document Flink 2.3's `ON CONFLICT` requirements and the Flink 2.2/2.3 issues affecting key-only deletes.
 Check those notes when adapting a query to one of the new connectors or catalogs.
-Use the [1.2 documentation](https://flink-gcp.github.io/flink-connector-gcp/1.2/) for this release; Development follows changes after it.
+Use the [1.2 documentation](https://github.com/flink-gcp/flink-connector-gcp/tree/v1.2.0/docs/content) for this release; Development follows changes after it.
 
 This is an independent open-source project.
 It is not affiliated with, endorsed by, or supported by the Apache Software Foundation or Google.
