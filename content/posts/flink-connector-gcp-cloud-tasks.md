@@ -1,7 +1,8 @@
 +++
-title = "The Cloud Tasks connector in flink-connector-gcp, part five of the connector series"
-description = "This is the final post in the flink-connector-gcp series, about the Apache Flink connectors for Google Cloud I released as 1.0.0. The release post introduces the project; the..."
+title = "Flink Cloud Tasks connector: rate-limited API calls from a stream"
+description = "An Apache Flink connector for Google Cloud Tasks: turn SQL rows into HTTP requests, let the queue pace and retry them, and avoid creating duplicate tasks."
 date = 2026-09-06T12:31:17+09:00
+updated = 2026-12-25T21:44:51+09:00
 draft = false
 
 [taxonomies]
@@ -12,10 +13,12 @@ hatena_url = "https://laughingman7743.hatenablog.com/entry/2026/09/06/123117"
 +++
 This is the final post in the [flink-connector-gcp](https://github.com/flink-gcp/flink-connector-gcp) series, about the Apache Flink connectors for Google Cloud I released as 1.0.0. [The release post](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-0-0/) introduces the project; the previous posts cover [BigQuery](https://blog.laughingman7743.org/posts/flink-connector-gcp-bigquery/), [Pub/Sub](https://blog.laughingman7743.org/posts/flink-connector-gcp-pubsub/), [Spanner](https://blog.laughingman7743.org/posts/flink-connector-gcp-spanner/) and [Bigtable](https://blog.laughingman7743.org/posts/flink-connector-gcp-bigtable/).
 
-This post uses Cloud Tasks to turn enriched orders into rate-limited calls to a partner API. It covers request construction in SQL, task-id deduplication, authentication, body formats, queue sharding, failure handling and tuning, as well as the exactly-once mode planned for v1.1.0.
+This post covers the Flink Cloud Tasks connector by turning enriched orders into rate-limited calls to a partner API. It covers request construction in SQL, task-id deduplication, authentication, body formats, queue sharding, failure handling, tuning, and the experimental exactly-once mode.
+
+I wrote this post for 1.0.0 and updated it on 2026-12-25 for 1.6.0. Measurements and comparisons with other projects keep the dates given in the text.
 
 - Documentation: <https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/cloudtasks/>
-- Maven: `io.github.flink-gcp:flink-connector-gcp-cloudtasks:1.0.0` (`1.0.0-1.20` for Flink 1.20); for the SQL client, the `flink-sql-connector-gcp-cloudtasks` uber-jar from the [release page](https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.0.0) goes into `lib/`
+- Maven: `io.github.flink-gcp:flink-connector-gcp-cloudtasks:1.6.0` (`1.6.0-1.20` for Flink 1.20); for the SQL client, the `flink-sql-connector-gcp-cloudtasks` uber-jar from the [release page](https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.6.0) goes into `lib/`
 
 ## What Cloud Tasks does that a stream needs
 
@@ -25,7 +28,7 @@ I built it for streams from fast sources such as Pub/Sub or Kafka that need to c
 
 I found no Flink connector for Cloud Tasks when I started, and still found none on GitHub as of 2026-09-05. Apache Beam's built-in I/O list also had no Cloud Tasks entry when checked that day. I used this repository's Pub/Sub sink as the design reference, sharing its serializer boundary and stateless writer that flushes at checkpoints.
 
-In 1.0.0, the DataStream sink provides at-least-once task creation for HTTP and App Engine targets, fixed or per-record queue routing, opt-in named-task deduplication, and a pluggable failure policy. The SQL sink builds requests from a table: a Flink format serializes the body, while writable metadata supplies the URL, method, headers, schedule time and task id.
+The DataStream sink provides at-least-once task creation for HTTP and App Engine targets, fixed or per-record queue routing, opt-in named-task deduplication, and a pluggable failure policy. The SQL sink builds requests from a table: a Flink format serializes the body, while writable metadata supplies the URL, method, headers, schedule time and task id.
 
 ## Enriched orders into a partner API
 
@@ -115,7 +118,7 @@ Checkpointing is required; the example chooses ten seconds. Pub/Sub acknowledges
 
 Without checkpoints, that flush does not run during the stream, and outstanding creates can be lost on failure. Both ends provide at-least-once delivery, which the lookup join does not strengthen.
 
-Successful creation means Cloud Tasks has stored the task. Dispatch and handler success are separate: the queue controls them through its retry policy, outside the sink's view. Handler delivery is at-least-once even when creation is deduplicated. The endpoint still needs an idempotent operation or its own durable business key.
+Successful creation means Cloud Tasks has stored the task. Dispatch and handler success are separate: Cloud Tasks controls them, outside the sink's view. Handler delivery is at-least-once even when creation is deduplicated. The endpoint still needs an idempotent operation or its own durable business key.
 
 ## Deduplicating task creation by task id
 
@@ -123,7 +126,7 @@ Tasks are unnamed by default, letting Cloud Tasks assign their names and create 
 
 The `task-id` metadata column, or `taskIdExtractor(...)` in DataStream, derives task names from row keys. Once enabled, every row must supply a non-null key. Recreating a name the service still remembers returns `ALREADY_EXISTS`. The sink counts this as success in `tasksDeduplicated`, so replay sends another create request without creating another task to dispatch.
 
-The documentation calls this bounded effectively-once task creation. The bound comes from name retention after execution or deletion. Google's sources disagree on that duration: the REST reference says a released id can take up to 24 hours, while the v2 proto comment says about an hour. The connector advises designing against the shorter window. A scheduled task retains its id for its lifetime plus that window.
+The documentation calls this bounded effectively-once task creation. The bound comes from name retention after execution or deletion. The queue's `tombstoneTtl` setting determines that duration, with a published default of one hour. A scheduled task retains its id for its lifetime plus that window.
 
 The guarantee covers creation only. Cloud Tasks still delivers the handler at least once.
 
@@ -133,13 +136,11 @@ The sink uses the key's SHA-256 digest as the task id. Google's `tasks.create` r
 
 Naming is opt-in because of its service-side cost. The same reference says the additional lookup causes "significantly increased latency", without quantifying it. The project's benchmark compared deterministic ids with unnamed creation on a paused queue, using the preregistered exactly-once performance gate applied to candidate modes.
 
-The averages met the general gate, but the run-to-run throughput range was about 11 percent, above the 10 percent limit. The result remains inconclusive. For the current mode, I enable naming when duplicate-call costs justify the measured latency on that queue.
+The averages met the general gate, but the run-to-run throughput range was about 11 percent, above the 10 percent limit. That result was inconclusive. A later assessment found named-task p95 latency at most 5.3 ms above unnamed at the rates it measured. In the default mode, I enable naming when duplicate-call costs justify the measured latency on that queue.
 
-For v1.1.0, I am planning an opt-in **exactly-once mode** using Flink's two-phase commit ([\#1238](https://github.com/flink-gcp/flink-connector-gcp/issues/1238)). It is not implemented yet. The sink would stage tasks in checkpointed state and create them only after checkpoint completion, preserving each task's identity and contents for commit retries.
+[Version 1.1.0](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-1-0/) added an experimental, opt-in **exactly-once mode** using Flink's two-phase commit. The sink keeps named tasks in checkpointed state and creates them after the checkpoint completes, so a retry reuses the same name and contents.
 
-The guarantee would cover task creation within a verified recovery window; handler delivery would remain at least once. That window needs a safety margin inside a verified minimum name-retention period. Neither the one-hour nor the 24-hour description above establishes that minimum. After the recovery deadline, the job would stop creating tasks and retain pending work in Flink state for operator recovery.
-
-The initial scope is checkpointed streaming jobs writing to one fixed, pre-provisioned queue. Shipping the mode depends on verifying the service contract and passing recovery and performance tests; the existing at-least-once mode would remain the default.
+The guarantee covers task creation within a documented recovery window; handler delivery remains at least once. The window depends on how long the queue retains task names, which the sink reads from the queue at startup by default. The mode needs a streaming job with exactly-once checkpoints, one fixed queue that already exists, and the default failure handling, so it cannot be combined with the per-record queues below. At-least-once stays the default. The [checkpointed task creation reference](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/cloudtasks/#checkpointed-task-creation) lists the conditions.
 
 ## Two identities behind an authenticated call
 
@@ -188,7 +189,7 @@ OAuth supplies an access token for Google APIs on `*.googleapis.com`, the use Go
 
 The endpoint must also be reachable. Google documents HTTP targets as endpoints with external IP addresses. One supported exception is Cloud Run with internal ingress: Cloud Tasks can reach it in the same project or VPC Service Controls perimeter through its default `run.app` URL. A valid token alone does not establish network reachability.
 
-Before relying on per-row URLs, check for a queue-level URI override. Its enforcement mode defaults to always, so it can silently replace every task's URL. The sink's v2 client cannot read that field and therefore cannot guard against it. The documentation records the interaction; I check the queue configuration before using row URLs.
+Before relying on per-row URLs, check for a queue-level URI override. Its enforcement mode defaults to always, so it can silently replace all or part of every task's URL. The sink does not check that field, so it cannot warn you. The documentation records the interaction; I check the queue configuration before using row URLs.
 
 The connector also supports App Engine targets, although I do not use this integration in my own pipelines. In SQL, `target.type = 'app-engine'` selects a relative URI with optional service, version and instance routing. Tasks reach the application through Google's internal transport, so this target does not accept OIDC or OAuth options. The project's gated tests validate this support against real App Engine.
 
@@ -237,7 +238,7 @@ One client serves all queues. Routing creates no per-queue client, stream or bat
 
 The sink holds no per-queue state except optional per-destination metrics. Those metrics are off by default because Flink cannot unregister them: every queue used would retain counters for the task's lifetime. Any resolver cache belongs to the resolver, travels in the job graph and should also be bounded.
 
-Every destination queue must already exist. The sink offers no create disposition because queue settings define the pacing this pipeline needs. Automatic creation would use defaults of 500 dispatches per second and 1,000 concurrent dispatches, potentially exceeding the endpoint's capacity. A deleted queue name also cannot be reused for three days, making a mistaken creation slow to undo.
+Every destination queue must already exist. The sink offers no create disposition because queue settings define the pacing this pipeline needs. Automatic creation would use defaults of 500 dispatches per second and 1,000 concurrent dispatches, potentially exceeding the endpoint's capacity. A deleted queue name can also remain unavailable for reuse for a while, making a mistaken creation slow to undo.
 
 Queues are infrastructure the job references. The quickstart begins by creating one with limits the endpoint can sustain.
 
@@ -257,15 +258,15 @@ Paused and disabled queues need separate monitoring. Both accept new tasks while
 
 ## The knobs that matter
 
-The writer has few options because dispatch pacing belongs to the queue. Configure `maxDispatchesPerSecond`, `maxConcurrentDispatches` and the handler retry policy there.
+The writer has few options because dispatch pacing belongs to the queue. Configure `maxDispatchesPerSecond`, `maxConcurrentDispatches` and the handler retry policy there. Since 1.6.0, `task.retry.*` in SQL or `withRetryConfig(...)` in DataStream can replace the queue's retry policy for the tasks a sink creates.
 
 The sink owns create retries. The generated client sets a 20-second timeout for `CreateTask` and no retryable status codes; an unnamed create is non-idempotent. Failed creates are parked with a due time and retried from a subsequent write or flush.
 
-`UNAVAILABLE`, `DEADLINE_EXCEEDED` and `RESOURCE_EXHAUSTED` use up to eight attempts including the first. Backoff starts at 100 ms, doubles and caps at 10 s. `NOT_FOUND` has a separate three-attempt budget with delays from 500 ms to 2 s. Both schedules use up to 25 percent jitter in either direction.
+`UNAVAILABLE`, `DEADLINE_EXCEEDED`, `RESOURCE_EXHAUSTED`, `INTERNAL` and `CANCELLED` use up to eight attempts including the first. Backoff starts at 100 ms, doubles and caps at 10 s. `NOT_FOUND` has a separate three-attempt budget with delays from 500 ms to 2 s. Both schedules use up to 25 percent jitter in either direction.
 
 The shorter `NOT_FOUND` budget balances two cases. A queue idle for 30 days can take minutes to reactivate and return `NOT_FOUND` meanwhile, so that status alone does not prove the name is wrong. But a mistyped queue should fail without exhausting the longer budget for every record. Reactivation can outlast the short budget; the job's restart strategy handles that case.
 
-Retrying `DEADLINE_EXCEEDED` can duplicate an unnamed task if the first create succeeded. At-least-once favors that over loss. Named-task deduplication removes this ambiguity within its retention window.
+Retrying `DEADLINE_EXCEEDED`, `INTERNAL` or `CANCELLED` can duplicate an unnamed task if the first create succeeded. At-least-once favors that over loss. Named-task deduplication removes this ambiguity within its retention window.
 
 `maxInFlightTasks`, default 1,000, bounds outstanding creates, including parked retries. At the cap, a write yields to the task mailbox until completions free capacity.
 
@@ -275,7 +276,7 @@ Transport capacity can bind first. The client opens one gRPC channel by default,
 
 Increase the pool deliberately, using roughly one channel per 100 concurrent creates needed. A pipeline paced to a partner API usually does not need more channels unless ingestion bursts alone approach the queue guidance.
 
-The project evaluated batch creation and declined it in [ADR-0129](https://github.com/flink-gcp/flink-connector-gcp/blob/main/docs/adr/0129-the-cloud-tasks-sink-keeps-one-create-rpc-per-record-and-declines-v2beta3-batchcreatetasks.md). The API exists only in v2beta3 as a long-running, explicitly non-atomic operation accepting up to 100 tasks. On the same measurement day, it was no faster at the median than 100 concurrent single creates and about twice as slow at the tail.
+The project evaluated batch creation and declined it in [ADR-0129](https://github.com/flink-gcp/flink-connector-gcp/blob/main/docs/adr/0129-the-cloud-tasks-sink-keeps-one-create-rpc-per-record-and-declines-v2beta3-batchcreatetasks.md). The API is a long-running, explicitly non-atomic operation accepting up to 100 tasks. In the first round, measured on v2beta3, it was no faster at the median than 100 concurrent single creates and about twice as slow at the tail.
 
 Its failure semantics ruled it out. A batch containing existing named tasks returns one `ALREADY_EXISTS` for the whole batch, without per-task results, while still creating its non-duplicate tasks. A sink cannot map that outcome reliably to per-task results while treating deduplication as success. Creation therefore remains one RPC per record, with the sink managing buffering, backpressure and concurrency.
 
@@ -287,7 +288,7 @@ Stored-task assertions use paused queues. Running queues delete tasks as soon as
 
 The emulator never garbage-collects task names, so it can test `ALREADY_EXISTS` but not the deduplication window. It also lacks queue-level URI overrides, App Engine dispatch, OAuth tokens, failure injection and task-size enforcement. Transient retries are therefore unit-tested with a fake creator and injected clock.
 
-The connector leaves size enforcement to the service. As of 2026-09-05, Google's create reference still specified 100 KB while its quotas page specified 1 MiB. The connector validates against neither conflicting figure, and the documentation advises staying within the smaller one.
+The default at-least-once mode leaves size enforcement to the service. As of 2026-09-05, Google's create reference still specified 100 KB while its quotas page specified 1 MiB. That mode validates against neither figure, while the exactly-once mode rejects a task over 100,000 bytes. The documentation advises staying within the smaller one.
 
 The gated App Engine suite checks request construction and routing on paused queues, reads a queue-level routing override and observes failed handler attempts against a real App Engine Standard fixture. The fixture starts for the test class and returns to zero instances afterwards, with a scheduled sweep restoring the idle state after hard cancellation.
 
@@ -295,9 +296,9 @@ The gated App Engine suite checks request construction and routing on paused que
 
 This completes the five-connector series, with each post built around a pipeline I needed. Cloud Tasks illustrates the shared design approach: expose service capabilities and add the Flink behavior around them.
 
-The queue controls handler pacing, scheduling and retries. The sink retries only creation requests, hashes business keys for service-side deduplication, and makes `INVALID_ARGUMENT` eligible for failure routing. Its Flink-specific responsibility is to wait at a checkpoint until every non-skipped create is durable under the default failure policy. The SQL API expresses the request as a table.
+Cloud Tasks controls handler pacing, scheduling and retries. The sink retries only creation requests, hashes business keys for service-side deduplication, and makes `INVALID_ARGUMENT` eligible for failure routing. In the default at-least-once mode, its Flink-specific responsibility is to wait at a checkpoint until every non-skipped create is durable under the default failure policy. The SQL API expresses the request as a table.
 
-The [v1.1.0 milestone](https://github.com/flink-gcp/flink-connector-gcp/milestone/10) now includes the Cloud Tasks exactly-once mode alongside Bigtable's write extensions. The [Cloud Tasks tracker](https://github.com/flink-gcp/flink-connector-gcp/issues/1238) covers the service investigation, staged writer and committer, DataStream and Table APIs, and recovery and performance validation. [RPC-level metrics through the client tracer](https://github.com/flink-gcp/flink-connector-gcp/issues/715) remain planned for v1.3.0. Reports about targets or body formats the SQL API cannot express will help guide further work: <https://github.com/flink-gcp/flink-connector-gcp/issues>
+The exactly-once mode shipped in 1.1.0, and [version 1.3.0](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-3-0/) added RPC metrics from the client library. Reports about targets or body formats the SQL API cannot express will help guide further work: <https://github.com/flink-gcp/flink-connector-gcp/issues>
 
 ------------------------------------------------------------------------
 

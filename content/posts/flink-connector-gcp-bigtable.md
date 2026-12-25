@@ -1,8 +1,8 @@
 +++
-title = "The Bigtable connector in flink-connector-gcp, part four of the connector series"
-description = "This is the fourth post in the flink-connector-gcp series, about the Apache Flink connectors for Google Cloud I released as 1.0.0. The release post introduces the project; the..."
+title = "Flink Bigtable connector: SQL lookup joins, caching, and change streams"
+description = "An Apache Flink connector for Bigtable: enrich streams with cached SQL lookup joins, write rows safely across replays, and read change streams into BigQuery."
 date = 2026-09-05T16:33:07+09:00
-updated = 2026-09-05T21:29:48+09:00
+updated = 2026-12-25T21:44:51+09:00
 draft = false
 
 [taxonomies]
@@ -13,10 +13,12 @@ hatena_url = "https://laughingman7743.hatenablog.com/entry/2026/09/05/163307"
 +++
 This is the fourth post in the [flink-connector-gcp](https://github.com/flink-gcp/flink-connector-gcp) series, about the Apache Flink connectors for Google Cloud I released as 1.0.0. [The release post](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-0-0/) introduces the project; the previous posts cover [BigQuery](https://blog.laughingman7743.org/posts/flink-connector-gcp-bigquery/), [Pub/Sub](https://blog.laughingman7743.org/posts/flink-connector-gcp-pubsub/) and [Spanner](https://blog.laughingman7743.org/posts/flink-connector-gcp-spanner/).
 
-The Bigtable connector grew out of a need to enrich streams with data from Bigtable. This post follows that SQL pipeline, then covers the full-table cache, how cell timestamps affect replayed writes, change streams, and the write extensions planned for v1.1.0.
+The Bigtable connector grew out of a need to enrich streams with data from Bigtable. This post introduces the Flink Bigtable connector through that SQL pipeline, then covers the full-table cache, how cell timestamps affect replayed writes, and change streams.
+
+I wrote this post for 1.0.0 and updated it on 2026-12-25 for 1.6.0. Measurements and comparisons with other projects keep the dates given in the text.
 
 - Documentation: <https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigtable/>
-- Maven: `io.github.flink-gcp:flink-connector-gcp-bigtable:1.0.0` (`1.0.0-1.20` for Flink 1.20); for the SQL client, the `flink-sql-connector-gcp-bigtable` uber-jar from the [release page](https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.0.0) goes into `lib/`
+- Maven: `io.github.flink-gcp:flink-connector-gcp-bigtable:1.6.0` (`1.6.0-1.20` for Flink 1.20); for the SQL client, the `flink-sql-connector-gcp-bigtable` uber-jar from the [release page](https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.6.0) goes into `lib/`
 
 ## What existed, and what I needed
 
@@ -103,7 +105,7 @@ JOIN user_attributes FOR SYSTEM_TIME AS OF e.proc_time AS a
   ON e.user_id = a.rowkey;
 ```
 
-The Bigtable DDL follows the HBase connector's model. Exactly one column is not a `ROW`: the row key. Its type determines the key's byte encoding. A `STRING` key uses UTF-8; a `BIGINT` key uses eight big-endian bytes.
+The Bigtable DDL follows the HBase connector's model. Exactly one column is neither a `ROW` nor a `MAP`: the row key. Its type determines the key's byte encoding. A `STRING` key uses UTF-8; a `BIGINT` key uses eight big-endian bytes. A `MAP` column, added in 1.2.0, holds a family whose qualifiers are not known in advance.
 
 Each `ROW` column represents a column family, and its fields name the qualifiers, with one cell per field. Here, `profile ROW<tier STRING, api_path STRING>` defines the `profile` family with two qualifiers.
 
@@ -113,7 +115,7 @@ The selected columns determine which families Bigtable returns. This query reads
 
 That filter also affects which rows the lookup finds. A Bigtable row exists only while it has a cell. If none of its cells belong to a family the query reads, the filter returns nothing. The inner join then produces no task for that event. The same happens when the user id falls outside `user#`, because `scan.row-prefix` bounds point reads as well as scans. A `LEFT JOIN` would retain these events with null attributes.
 
-The join must use equality on the single row-key column. Unlike the Spanner example, it cannot join on composite keys or nested family fields; Flink rejects those joins during planning. A Bigtable point read addresses one atomic row key. To look up a row by two values, encode both into that key.
+The join must include equality on the single row-key column. Unlike the Spanner example, it cannot use a composite row key or nested family fields as lookup keys; such joins are rejected during planning. With `NONE` or `PARTIAL` caching, an additional equality may compare a whole family `ROW`. A Bigtable point read addresses one atomic row key. To look up a row by two values, encode both into that key.
 
 The example uses Flink's standard lookup cache. With `lookup.async = 'true'`, point reads can overlap instead of blocking the operator for each event. With `lookup.cache = 'PARTIAL'`, the cache loads entries on demand and retains them under at least one configured bound. Here the bounds are 10,000 rows and a ten-minute write expiry. A frequently accessed user that stays cached is read once per ten minutes rather than once per event, at the cost of up to ten minutes of stale attributes.
 
@@ -125,25 +127,25 @@ Google's Bigtable connector also registers the `bigtable` identifier. Installing
 
 ## The full-table cache, and when to reach for it
 
-The Spanner post mentioned that its lookup source rejects a `FULL` cache, while Bigtable offers one. The choice here depends on how large the lookup table is and how often it changes.
+The choice of cache mode depends on how large the lookup table is and how often it changes.
 
 The three cache modes differ in where reads happen. `NONE` performs a point read for every event. `PARTIAL` reads on a cache miss and retains the result within its configured bounds.
 
-With `FULL`, each lookup task loads every projected row within the configured key bounds through a bounded scan. All joins use that local copy, with no point reads. Reloads can run periodically through `lookup.full-cache.periodic-reload.interval`, in fixed-delay or fixed-rate mode, or at a time of day through `lookup.full-cache.timed-reload.iso-time`, at a configured interval in days.
+With `FULL`, each TaskManager loads every projected row within the configured key bounds through a bounded scan. All joins use that local copy, with no point reads. Reloads can run periodically through `lookup.full-cache.periodic-reload.interval`, in fixed-delay or fixed-rate mode, or at a time of day through `lookup.full-cache.timed-reload.iso-time`, at a configured interval in days.
 
 A full-cache lookup is synchronous, so combining it with `lookup.async = 'true'` fails during planning. The `scan.row-prefix` and range bounds apply to the cache load just as they do to point reads.
 
-A full cache suits a dimension table that fits comfortably in a subtask's heap, receives frequent lookups, and changes on a schedule. Consider a few hundred thousand user attributes rebuilt nightly. A timed reload after the rebuild makes every join local, with no Bigtable traffic between reloads. The cost is one copy of the projected table per lookup task, so memory use scales with lookup parallelism.
+A full cache suits a dimension table that fits comfortably in a TaskManager's heap, receives frequent lookups, and changes on a schedule. Consider a few hundred thousand user attributes rebuilt nightly. A timed reload after the rebuild makes every join local, with no Bigtable traffic between reloads. The cost is one copy of the projected table per TaskManager for each lookup join, and briefly two during a reload.
 
-My reading of the two designs is that the difference starts with what each service's scan promises. A Spanner snapshot read runs at one timestamp in a batch transaction whose lifetime is bounded by version retention. A full cache would need to define the snapshot it holds and how successive reloads relate, a contract that source deliberately does not offer.
+The Spanner connector has offered a `FULL` cache since 1.4.0, and the two differ in what a load promises. Each Spanner load reads one snapshot, and the next load reads a newer one.
 
 A Bigtable scan returns the latest cell versions as it reads each row, without a single snapshot timestamp. The cache uses the connector's bounded scan source as its loader and retains those scan semantics.
 
-A `FULL` cache reload is a scan, so it can use a Data Boost application profile. Data Boost is Bigtable's read-only serverless compute and keeps the reload off the serving cluster. Point-read modes cannot use it.
+A `FULL` cache reload is a scan, so it can use a Data Boost application profile. Data Boost is Bigtable's read-only serverless compute and keeps the reload off the serving cluster. Point reads work through such a profile too, but Google lists point-read-heavy traffic as unsupported and bills each request for at least 60 SPU-seconds.
 
 Two limits matter here. Bigtable gives no guarantee for data written less than 35 minutes before a Data Boost read, so a reload may omit the newest rows. A parallel reload above 1,000 read requests per second per cluster is reported as ineligible and billed accordingly, without an error.
 
-This project has not exercised Data Boost, which requires an Enterprise-edition instance. The gated suite checks only that the configured profile id reaches the client. I therefore consider the full-cache combination plausible but unproven.
+The project measured a table scan through a Data Boost profile on 2026-10-17, and the service reported every read as eligible. A `FULL` reload uses the same scan, though the project has not measured that combination. Data Boost is available from the Enterprise edition, the default for a new instance.
 
 ## Keeping the lookup table current
 
@@ -186,13 +188,13 @@ The `insert-only` option addresses a planning rule in Flink 2.3. A keyed upsert 
 
 The `cell_timestamp` column determines what a replay does to a cell. This is an at-least-once sink, so a restart replays records written since the last completed checkpoint. With a stable explicit timestamp, replay writes the same value to the same cell version. Without one, the sink uses the writer's clock, and replay adds another version. The table's garbage-collection policy determines how long those versions remain.
 
-The query takes its timestamp from the record's `updated_at`, making a replay of that cell write a no-op. Bigtable's storage model absorbs the duplicate; the sink does not track or reject replayed records. This does not cover writes using the writer's clock, non-idempotent mutations, or collisions between distinct events that target the same cell version.
+The query takes its timestamp from the record's `updated_at`, making a replay of that cell write a no-op. A row whose `updated_at` is null takes the writer's clock and loses this protection. Bigtable's storage model absorbs the duplicate; the sink does not track or reject replayed records. This does not cover writes using the writer's clock, non-idempotent mutations, or collisions between distinct events that target the same cell version.
 
-On a table with the default timestamp granularity, an explicit timestamp must be millisecond-aligned or Bigtable rejects it with `INVALID_ARGUMENT`. The opt-in `sink.cell-timestamp.truncate-to-millis` drops the extra precision. An absent or null timestamp uses a millisecond-aligned writer clock.
+On a table with the default timestamp granularity, an explicit timestamp must be millisecond-aligned or Bigtable rejects it with `INVALID_ARGUMENT`. The opt-in `sink.cell-timestamp.truncate-to-millis` drops the extra precision. An absent or null timestamp uses the writer's clock, which Bigtable truncates to the table's granularity.
 
-The sink does not guarantee the order of writes to one key. Bigtable's bulk mutation contract says entries "may be applied in arbitrary order (even between entries for the same row)". Requests can also overlap in flight. Two updates to one user may therefore be applied in a different order from the order in which the job submitted them.
+By default, the sink does not guarantee the order of writes to one key. Bigtable's bulk mutation contract says entries "may be applied in arbitrary order (even between entries for the same row)". Requests can also overlap in flight. Two updates to one user may therefore be applied in a different order from the order in which the job submitted them.
 
-Before deciding whether to add ordering machinery, the project measured the service. On 2026-08-11, a campaign submitted 86,196 same-row pairs in mirrored arms against a one-node SSD instance. Request sizes ranged from 2 through 19,998 entries, and the campaign observed zero reversals. That observation does not change the service contract. The connector documents the caveat rather than adding a per-key queue for reversals the campaign did not observe.
+Before deciding whether to add ordering machinery, the project measured the service. On 2026-08-11, a campaign submitted 86,196 same-row pairs in mirrored arms against a one-node SSD instance. Request sizes ranged from 2 through 19,998 entries, and the campaign observed zero reversals. That campaign covered pairs inside one request. On 2026-10-29, a measurement of writes that traveled in different requests did find reversals: of 200 rows changed five times each, at least 100 ended at an earlier write in each of three runs. Since 1.3.0, `'sink.ordering-mode' = 'per-key'` makes each sink subtask apply one row's writes in the order it receives them, at the cost of a round trip for each write that waits. An attempt that timed out on the client can still be applied late by the service.
 
 For timestamped profile updates, a latest-cell read selects by the record-supplied cell timestamp, regardless of mutation arrival order. Two updates within the same millisecond can still target one version with no defined winner, and a row delete carries no timestamp. Those cases remain subject to the ordering caveat.
 
@@ -229,9 +231,9 @@ Stable timestamps cannot make an increment or append idempotent. Bigtable's prim
 
 The project benchmarked this primitive against the real service under conditions fixed in advance. Two runs were inconclusive because throughput varied too widely between repetitions. On 2026-09-05, a run that isolated each repetition in its own JVM passed: about 1.5 times the bulk baseline's throughput, at two thirds of its tail latency, with a clean replay read-back. A separate probe showed that the conditional branch also absorbed a replayed increment.
 
-That result supports a planned exactly-once mode for v1.1.0 ([\#1211](https://github.com/flink-gcp/flink-connector-gcp/issues/1211)). It is not implemented yet. The proposal uses Flink's two-phase commit: stage records during a checkpoint interval, then apply them at checkpoint completion through conditional writes keyed on a checkpoint-id cell in each row. The intended guarantees are idempotent commit retries and no later data left visible after restoring an earlier checkpoint.
+That result led to the experimental exactly-once mode in [version 1.1.0](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-1-0/). It uses Flink's two-phase commit: rows are staged during a checkpoint interval, then applied after the checkpoint completes through conditional writes that check a marker in each row. In SQL it covers the `upsert`, `keep-latest` and `aggregate` write modes; `increment` and `append` remain at-least-once.
 
-The expected costs are one conditional request per row and loss of staged records if Flink state is discarded, as with BigQuery's buffered streams. The issue's design record will settle the remaining details. Until this mode ships, BigQuery is the only connector in the family with a supported exactly-once sink mode.
+Rows therefore become readable at least a checkpoint interval later, each row costs its own request, and discarding Flink state loses staged rows, as with BigQuery's buffered streams. At-least-once stays the default. The [checkpoint-owned delivery reference](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigtable/#checkpoint-owned-delivery) gives the measured delays and the table setup the mode needs.
 
 ## Change streams without a metadata table
 
@@ -305,7 +307,7 @@ The envelope is a useful history format: it records which cells changed and when
 
 The `selected-cell` mode produces a keyed changelog, but requires a specific producer protocol. One configured cell must contain the complete serialized non-key part of a logical row. The source decodes it with a Flink format and emits keyed `UPDATE_AFTER` and `DELETE` rows.
 
-The resulting changelog can feed the BigQuery CDC sink from the first post. This code is copied verbatim from the [source-backed example](https://flink-gcp.github.io/flink-connector-gcp/docs/examples/bigtable/#replicating-a-selected-cell-into-bigquery):
+The resulting changelog can feed the BigQuery CDC sink from the first post. This code is copied verbatim from the [source-backed example](https://flink-gcp.github.io/flink-connector-gcp/docs/examples/bigtable/#replicating-a-selected-cell-into-bigquery) for 1.6:
 
 ``` sql
 SET 'execution.checkpointing.interval' = '1 min';
@@ -314,6 +316,8 @@ CREATE TABLE current_profiles (
   profile_id STRING NOT NULL,
   name STRING,
   tier STRING,
+  commit_ts TIMESTAMP_LTZ(9) NOT NULL,
+  tie_breaker INT NOT NULL,
   PRIMARY KEY (profile_id) NOT ENFORCED
 ) WITH (
   'connector' = 'bigtable',
@@ -327,6 +331,9 @@ CREATE TABLE current_profiles (
   -- Base64 for the qualifier "current".
   'scan.change-stream.selected-cell.qualifier-base64' = 'Y3VycmVudA==',
   'scan.change-stream.selected-cell.source-cluster-id' = 'cluster-a',
+  -- Physical columns the source fills on every row, a delete included.
+  'scan.change-stream.commit-timestamp-column' = 'commit_ts',
+  'scan.change-stream.tie-breaker-column' = 'tie_breaker',
   'value.format' = 'json'
 );
 
@@ -334,6 +341,7 @@ CREATE TABLE analytics_profiles (
   profile_id STRING NOT NULL,
   name STRING,
   tier STRING,
+  sequence STRING METADATA FROM 'change-sequence-number',
   PRIMARY KEY (profile_id) NOT ENFORCED
 ) WITH (
   'connector' = 'bigquery',
@@ -341,19 +349,31 @@ CREATE TABLE analytics_profiles (
   'dataset' = 'analytics',
   'table' = 'current_profiles',
   'sink.cdc.enabled' = 'true',
+  'sink.ordering-mode' = 'per-table',
   'sink.create-disposition' = 'create-if-needed',
   'sink.cdc.max-staleness' = '10 min'
 );
 
+-- The sequence orders a key's changes by commit time, then by tie breaker: minutes since the
+-- epoch, the second, the nanosecond, and the tie breaker shifted to be unsigned.
 INSERT INTO analytics_profiles
-SELECT profile_id, name, tier FROM current_profiles;
+SELECT
+  profile_id,
+  name,
+  tier,
+  CONCAT_WS('/',
+    LPAD(HEX(TIMESTAMPDIFF(MINUTE, TO_TIMESTAMP_LTZ(0, 0), commit_ts)), 16, '0'),
+    LPAD(HEX(EXTRACT(SECOND FROM commit_ts)), 16, '0'),
+    LPAD(HEX(EXTRACT(NANOSECOND FROM commit_ts)), 16, '0'),
+    LPAD(HEX(CAST(tie_breaker AS BIGINT) + 2147483648), 16, '0'))
+FROM current_profiles;
 ```
 
 The producer must follow the documented replacement protocol. An upsert must atomically delete the selected column across all timestamps, or its entire family, and then set exactly one replacement cell. The same delete without a following set becomes a key-only delete. Entries for other cells produce no row.
 
 The source cannot infer this protocol from arbitrary traffic. A standalone, repeated or out-of-order selected write fails the job, as does writing from a second cluster. The writer must replace the complete value using the required mutation shape.
 
-Compared with the Spanner replication example, the producer supplies the row contents that Bigtable itself does not provide. This pipeline also sends BigQuery no sequence metadata, so colliding changes to one key resolve by arrival order. It is an analytics replica starting at `latest`; an already populated source table needs a separate initial snapshot.
+Compared with the Spanner replication example, the producer supplies the row contents that Bigtable itself does not provide. The query builds BigQuery's sequence from each mutation's commit timestamp and tie breaker, so on Flink 2.x a late replay of an older change cannot overwrite a newer one. BigQuery keeps a delete for two days to resolve one that arrives out of order. On Flink 1.20, a delete carries the sequence of the change it deletes, so the sink also sets `sink.ordering-mode` to `per-table` to commit a key's changes in the order it receives them. Even then, a replay after a failure or an append that timed out can make a delete lose on 1.20, and the delete of a key the job has not seen is dropped. BigQuery CDC tables have required a sequence since 1.3.0; the first version of this example had none. The pipeline is an analytics replica starting at `latest`; an already populated source table needs a separate initial snapshot.
 
 Both SQL modes use the partition machinery described in the Spanner post. Bigtable change-stream partitions split and merge over time. Each open partition read is a streaming RPC carrying mutations, heartbeats and continuation tokens. The coordinator stores assigned and unassigned partitions, pending merges and resume tokens in Flink checkpoints.
 
@@ -389,7 +409,7 @@ The writer's in-flight bounds control backpressure: `maxInFlightEntries` default
 
 The client has its own flow controller, capped at 20,000 outstanding entries and 100 MiB. Reaching either limit blocks Flink's task thread, which also needs to process checkpoint barriers. Raising the writer's bounds far above the client's limits therefore shifts backpressure into a blocking client call instead of increasing effective capacity.
 
-The connector exposes no retry knobs. The client retries transient `MutateRows` failures per entry, with its own backoff and a ten-minute total budget. A failure reaches the writer after the client has given up. An `UNAVAILABLE` at that point represents an outage that outlasted the retry budget, rather than a single slow call.
+The sink exposes no retry knobs for `MutateRows`. The client retries transient `MutateRows` failures per entry, with its own backoff and a ten-minute total budget. A failure reaches the writer after the client has given up. An `UNAVAILABLE` at that point represents an outage that outlasted the retry budget, rather than a single slow call.
 
 Only `INVALID_ARGUMENT` is eligible for row-level failure routing, where a configured handler can drop or dead-letter it. gRPC defines that status as a problem independent of system state. Under `CREATE_IF_NEEDED`, a `NOT_FOUND` can be repaired for a missing table or a declared missing family; otherwise it is fatal. All other statuses, including outages, fail the job.
 
@@ -417,15 +437,9 @@ For change-stream recovery, the run on 2026-08-12 observed all 100 seeded rows t
 
 ## What's next for this connector
 
-The [v1.1.0 milestone](https://github.com/flink-gcp/flink-connector-gcp/milestone/10) mainly extends Bigtable writes beyond `MutateRows`. Its first piece merged on 2026-09-03: a request-response runtime for the single-row transactions `CheckAndMutateRow` and `ReadModifyWriteRow`. It sits alongside the batching sink because each operation sends one request for one row and returns a response the caller needs.
+The write extensions I described here in September shipped in [version 1.1.0](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-1-0/): insert-if-absent, keep-latest, append and increment modes, among others. [Version 1.5.0](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-5-0/) changed how the change-stream source hands over between partitions.
 
-The runtime follows the client's classification of both RPCs as non-idempotent. It makes one attempt under a 20-second deadline, with no retries on either side. If the request ends before the service answers, the outcome is ambiguous and the job fails: replaying an increment could apply it again.
-
-The runtime and its options are present, but public entry points remain open work under [\#1174](https://github.com/flink-gcp/flink-connector-gcp/issues/1174). These include per-operation sinks and functions and a Table write mode. The issue also tracks aggregate column families and an atomic keep-latest mode that deletes a cell's versions and sets its replacement in one mutation.
-
-Response-bearing async SQL functions for Flink 2.2 and later follow. The committer-based exactly-once mode described above is currently planned as the milestone's last item.
-
-The next post covers Cloud Tasks, the sink at the end of this pipeline and the one service for which I found no Flink connector. Reports from workloads unlike mine help decide what to build next: <https://github.com/flink-gcp/flink-connector-gcp/issues>
+[The next post](https://blog.laughingman7743.org/posts/flink-connector-gcp-cloud-tasks/) covers Cloud Tasks, the sink at the end of this pipeline and the one service for which I found no Flink connector. Reports from workloads unlike mine help decide what to build next: <https://github.com/flink-gcp/flink-connector-gcp/issues>
 
 ------------------------------------------------------------------------
 

@@ -13,8 +13,10 @@ This release brings client-library RPC measurements into Flink's metric reporter
 It also improves how Bigtable and Spanner Change Streams carry a delete's own commit coordinates through Flink SQL.
 
 - [Release notes and SQL connector downloads](https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.3.0)
-- [Version 1.3 documentation](https://flink-gcp.github.io/flink-connector-gcp/1.3/)
+- [Version 1.3 documentation](https://github.com/flink-gcp/flink-connector-gcp/tree/v1.3.0/docs/content)
 - [Source at v1.3.0](https://github.com/flink-gcp/flink-connector-gcp/tree/v1.3.0)
+
+Links below to individual documentation pages open the latest release, which may describe later changes.
 
 The Maven group remains `io.github.flink-gcp`.
 Use `1.3.0` with Flink 2.2 or 2.3, and `1.3.0-1.20` with Flink 1.20.
@@ -93,7 +95,7 @@ The connector records these values directly into Flink counters without running 
 Enabling the Flink export leaves Bigtable and Spanner's built-in Cloud Monitoring export enabled.
 The separate `client-metrics.export-to-cloud-monitoring` option can disable participation by these clients, but the Bigtable client has a session-based path where doing so also suppresses its Flink measurements.
 Bigtable's `FULL` lookup cache has no Flink metric group either.
-The [Bigtable](https://flink-gcp.github.io/flink-connector-gcp/1.3/docs/connectors/datastream/bigtable/#client-library-metrics), [Spanner](https://flink-gcp.github.io/flink-connector-gcp/1.3/docs/connectors/datastream/spanner/#client-library-metrics) and [Cloud Tasks](https://flink-gcp.github.io/flink-connector-gcp/1.3/docs/connectors/datastream/cloudtasks/#client-rpc-metrics) references describe the available methods and their limits.
+The [Bigtable](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigtable/#client-library-metrics), [Spanner](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/spanner/#client-library-metrics) and [Cloud Tasks](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/cloudtasks/#client-rpc-metrics) references describe the available methods and their limits.
 
 ## Ordering repeated writes to one key
 
@@ -145,7 +147,7 @@ The scope is the order one sink subtask receives.
 Changes that need ordering must already arrive in the intended order at the same subtask; DataStream jobs need appropriate key partitioning, and SQL jobs need the corresponding keyed distribution.
 A declared SQL primary key does not force that shuffle for every insert-only plan.
 These modes do not establish an order across subtasks, restarts or rescales.
-An attempt that times out on the client can also be applied late by the service, as the [Bigtable](https://flink-gcp.github.io/flink-connector-gcp/1.3/docs/connectors/table/bigtable/#two-rows-for-one-key-in-one-batch-have-no-defined-winner), [Spanner](https://flink-gcp.github.io/flink-connector-gcp/1.3/docs/connectors/datastream/spanner/#order-per-row) and [BigQuery](https://flink-gcp.github.io/flink-connector-gcp/1.3/docs/connectors/table/bigquery/#commit-order-of-a-tables-rows) references explain.
+An attempt that times out on the client can also be applied late by the service, as the [Bigtable](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigtable/#two-rows-for-one-key-in-one-batch-have-no-defined-winner), [Spanner](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/spanner/#order-per-row) and [BigQuery](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigquery/#commit-order-of-a-tables-rows) references explain.
 
 ## BigQuery CDC requires a sequence
 
@@ -163,7 +165,7 @@ For DataStream jobs, configure `sequenceNumberProvider(...)` before building `Cd
 For SQL, a CDC sink must declare exactly one persisted, writable metadata column for `change-sequence-number`, `debezium-source-properties` or `spanner-change-sequence`.
 It must not be `VIRTUAL`, and an `INSERT` with an explicit target-column list must include it.
 Each emitted row must supply a valid, non-null value.
-The [BigQuery SQL reference](https://flink-gcp.github.io/flink-connector-gcp/1.3/docs/connectors/table/bigquery/#change-data-capture) shows the formats and source-specific mappings, including how to add the column to a table derived from a catalog.
+The [BigQuery SQL reference](https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/bigquery/#change-data-capture) shows the formats and source-specific mappings, including how to add the column to a table derived from a catalog.
 
 An application-provided sequence must come from where the change is made, increase with each change of a key and remain the same when that change is replayed.
 Reading `NOW()` in the pipeline does not provide that property.
@@ -182,7 +184,7 @@ If the operator has never seen the key, it drops the delete.
 
 The Bigtable selected-cell and Spanner `upsert` Change Streams Table sources can now fill ordinary physical columns with each change's commit coordinates, including on deletes.
 Bigtable supplies a commit timestamp and tie breaker; Spanner supplies a commit timestamp, record sequence and mod number.
-The [Bigtable-to-BigQuery](https://flink-gcp.github.io/flink-connector-gcp/1.3/docs/examples/bigtable/) example uses these columns to build the CDC sequence; the Spanner example below shows the typed sequence route.
+The [Bigtable-to-BigQuery](https://flink-gcp.github.io/flink-connector-gcp/docs/examples/bigtable/) example uses these columns to build the CDC sequence; the Spanner example below shows the typed sequence route.
 
 On Flink 2.x, a direct projection of those physical columns into a sink accepting key-only deletes can avoid `ChangelogNormalize` and preserve the delete's own coordinates.
 Reading metadata, filtering on non-key columns, aggregating or enabling source CDC deduplication can bring the operator back.
@@ -195,13 +197,13 @@ This supports reading a finite interval of changes with the same bound names use
 
 ## Spanner changes into BigQuery
 
-This is the [native Change Streams SQL example](https://flink-gcp.github.io/flink-connector-gcp/1.3/docs/examples/bigquery/#native-change-streams-sql) from the 1.3 documentation.
+This is the [native Change Streams SQL example](https://flink-gcp.github.io/flink-connector-gcp/docs/examples/bigquery/#native-change-streams-sql) from the documentation, unchanged since 1.3.
 The three SQL blocks are copied from its source-backed example.
 They show how the new physical coordinate columns reach BigQuery's required sequence metadata.
 
 Install the Spanner and BigQuery SQL connector JARs for the cluster's Flink version and configure credentials for both services.
 Replace the resource names with an existing Spanner database, an `Orders` table keyed by `OrderId`, and a BigQuery dataset.
-The physical Spanner change stream `order_changes` must already watch `Orders` with `value_capture_type` set to `NEW_ROW` or `NEW_ROW_AND_OLD_VALUES`, as the [Spanner setup example](https://flink-gcp.github.io/flink-connector-gcp/1.3/docs/examples/spanner/#comparing-changelog-modes-and-materializing-changes) shows.
+The physical Spanner change stream `order_changes` must already watch `Orders` with `value_capture_type` set to `NEW_ROW` or `NEW_ROW_AND_OLD_VALUES`, as the [Spanner setup example](https://flink-gcp.github.io/flink-connector-gcp/docs/examples/spanner/#comparing-changelog-modes-and-materializing-changes) shows.
 That setup example uses `source_orders` and `source_order_changes`; adapt its table, column and stream names to `Orders`, `OrderId`, `Customer`, `Status` and `order_changes` below, or change the Flink DDL consistently.
 This job starts at the latest position and reads subsequent changes; it does not load the table's existing rows.
 
@@ -301,7 +303,7 @@ Three other changes affect previously accepted inputs or custom serializers:
 
 The Google Cloud `libraries-bom` moves from 26.90.0 to 26.91.0, and the `1.3.0-1.20` artifacts are compiled against Flink 1.20.5 instead of 1.20.4.
 Flink itself is still supplied by the cluster.
-Use the [1.3 documentation](https://flink-gcp.github.io/flink-connector-gcp/1.3/) when updating jobs; the Development documentation follows later changes.
+Use the [1.3 documentation](https://github.com/flink-gcp/flink-connector-gcp/tree/v1.3.0/docs/content) when updating jobs; the Development documentation follows later changes.
 
 This is an independent open-source project.
 It is not affiliated with, endorsed by, or supported by the Apache Software Foundation or Google.

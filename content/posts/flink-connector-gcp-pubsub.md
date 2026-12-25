@@ -1,8 +1,8 @@
 +++
-title = "The Pub/Sub connector in flink-connector-gcp, part two of the connector series"
-description = "This is the second post in the flink-connector-gcp series, about the Apache Flink connectors for Google Cloud I released as 1.0.0. The release post introduces the project, and..."
+title = "Flink Pub/Sub connector: SQL tables, per-record topics, and dead lettering"
+description = "An Apache Flink connector for Google Cloud Pub/Sub with SQL source and sink tables, queryable attributes, per-record topics, and dead lettering for bad messages."
 date = 2026-09-03T00:13:09+09:00
-updated = 2026-09-05T21:04:38+09:00
+updated = 2026-12-25T21:44:51+09:00
 draft = false
 
 [taxonomies]
@@ -13,10 +13,12 @@ hatena_url = "https://laughingman7743.hatenablog.com/entry/2026/09/03/001309"
 +++
 This is the second post in the [flink-connector-gcp](https://github.com/flink-gcp/flink-connector-gcp) series, about the Apache Flink connectors for Google Cloud I released as 1.0.0. [The release post](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-0-0/) introduces the project, and the [previous post](https://blog.laughingman7743.org/posts/flink-connector-gcp-bigquery/) covers BigQuery.
 
-This post follows a Pub/Sub order pipeline in Flink SQL and a DataStream sink that routes records to different topics. It also explains the source's streaming-pull design, seek-on-start behavior, and tuning for checkpoint-based acknowledgment.
+This post covers the Flink Pub/Sub connector through an order pipeline in Flink SQL and a DataStream sink that routes records to different topics. It also explains the source's streaming-pull design, seek-on-start behavior, and tuning for checkpoint-based acknowledgment.
+
+I wrote this post for 1.0.0 and updated it on 2026-12-25 for 1.6.0. Measurements and comparisons with other projects keep the dates given in the text.
 
 - Documentation: <https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/pubsub/>
-- Maven: `io.github.flink-gcp:flink-connector-gcp-pubsub:1.0.0` (`1.0.0-1.20` for Flink 1.20); for the SQL client, the `flink-sql-connector-gcp-pubsub` uber-jar from the [release page](https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.0.0) goes into `lib/`
+- Maven: `io.github.flink-gcp:flink-connector-gcp-pubsub:1.6.0` (`1.6.0-1.20` for Flink 1.20); for the SQL client, the `flink-sql-connector-gcp-pubsub` uber-jar from the [release page](https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.6.0) goes into `lib/`
 
 Two Pub/Sub connectors already existed when I started. Apache's [flink-connector-gcp-pubsub](https://github.com/apache/flink-connector-gcp-pubsub) uses the legacy `SourceFunction` API over unary `Pull`. At the time of writing, its last main-branch commit was in November 2024. That commit added a Table API sink (FLINK-36077), but a Table API source is still missing.
 
@@ -42,7 +44,7 @@ The plan is deterministic from the subscription list, ordering mode and parallel
 
 Pub/Sub holds delivery state on the server. The source acknowledges a message when the checkpoint covering its emission completes. A failure before that leaves the message unacknowledged for redelivery, giving at-least-once delivery. Checkpoints contain no message data, so source recovery does not require retaining one.
 
-Checkpointing is still mandatory. Without it, messages remain unacknowledged until subscriber flow control fills and consumption stalls. If messages are waiting and no checkpoint arrives within ten minutes, the reader fails the job with an error naming `execution.checkpointing.interval`.
+Checkpointing is still mandatory. Without it, messages remain unacknowledged until subscriber flow control fills and consumption stalls. If messages are waiting and the job's first checkpoint has not arrived within ten minutes, the reader fails the job with an error naming `execution.checkpointing.interval`.
 
 The reader checks behavior because it cannot reliably inspect the configured interval. `env.enableCheckpointing(...)` updates the job configuration, while the reader receives the TaskManager configuration. An absent interval there does not prove checkpointing is disabled.
 
@@ -220,21 +222,22 @@ The handler can use the same `PubSubDeadLetterQueue` as the BigQuery post. The s
 
 ## Tuning around checkpoint-shaped acknowledgement
 
-Google's documentation gives no recommended flow-control values beyond sizing them to the client machines. The SDK defaults protect memory; they are not throughput targets. The connector leaves these settings at their SDK defaults and documents a sizing rule for checkpoint-based acknowledgment. All messages received since the last completed checkpoint count against the outstanding-message limit:
+Google's documentation gives no recommended flow-control values beyond sizing them to the client machines. The SDK defaults protect memory; they are not throughput targets. The connector leaves these settings at their SDK defaults and documents a sizing rule for checkpoint-based acknowledgment. All messages received since the last completed checkpoint count against the outstanding-message and outstanding-byte limits:
 
 ```
-flowControlMaxOutstandingElementCount ≳ peak messages/s × checkpoint interval
+flowControlMaxOutstandingElementCount ≳ downstream messages/s × (checkpoint interval + checkpoint duration)
+flowControlMaxOutstandingRequestBytes ≳ downstream bytes/s × (checkpoint interval + checkpoint duration)
 ```
 
-Below that bound, the client stops pulling before the checkpoint completes, making throughput depend on checkpoint frequency. The SDK default of 1,000 outstanding messages saturates at a hundred messages per second with a 10-second checkpoint interval. Higher limits increase both reader memory use and the number of messages replayed after failure.
+The rate is what the downstream can consume per source reader while it drains a backlog, not the topic's publish rate. It includes messages that the deserialization failure policy drops, because they hold their permits until the checkpoint completes too. Below either bound, the client stops pulling before the checkpoint completes, making throughput depend on checkpoint frequency. The SDK default of 1,000 outstanding messages saturates at a hundred messages per second with a 10-second checkpoint interval. Higher limits increase both reader memory use and the number of messages replayed after failure.
 
 `maxAckExtensionPeriod`, one hour by default, must also comfortably exceed the checkpoint interval. Otherwise leases expire before the covering checkpoint can acknowledge the messages, causing redelivery.
 
-The connector adds a hard buffer budget of 10,000 messages or 64 MiB of serialized data per source reader, whichever is exceeded first. It covers cases where SDK flow control is insufficient, such as a split paused by watermark alignment or a downstream operator that stops consuming.
+The connector adds a hard buffer budget per source reader, in messages and in serialized bytes. Since 1.4.0 it derives the budget from flow control: at the SDK defaults, 2,000 messages and 200 MiB for each subscriber the reader holds. The budget covers cases where SDK flow control is insufficient, such as a split paused by watermark alignment or a downstream operator that stops consuming.
 
 Measurements showed why the extra bound is needed. When a buffered message exhausts its lease-extension budget, the client stops extending it and releases its flow-control permit. Pub/Sub redelivers the message, but the connector still holds the original. Released permits allow another wave of intake, mostly duplicates, growing the buffer by roughly one flow-control window per wave. The emulator stopped after two waves; the real service continued.
 
-The connector bounds the buffer and stops a paused split's subscriber entirely if it outgrows that bound. On resume, it reopens the subscriber. Returning the leases lets Pub/Sub redeliver to a consumer that can make progress.
+The connector bounds the buffer and stops a paused split's subscriber entirely if it outgrows that bound. If the reader-wide budget fills while some splits are not paused, the job fails instead. On resume, it reopens the subscriber. Returning the leases lets Pub/Sub redeliver to a consumer that can make progress.
 
 The sink caps unacknowledged publishes at 1,000 messages and 64 MiB per writer subtask. Count alone is insufficient: Pub/Sub accepts messages up to 10 MiB, so 1,000 could occupy about 10 GiB. Retries retain them for up to the SDK's default 600-second timeout, or indefinitely with ordering enabled. A partial outage is therefore when retained data can peak.
 
@@ -246,9 +249,9 @@ As with BigQuery, the [connector documentation](https://flink-gcp.github.io/flin
 
 ## What's next
 
-Near-term milestones focus on other connectors, including Bigtable write extensions in v1.1.0. Pub/Sub's roadmap is driven by workload reports on the [issue tracker](https://github.com/flink-gcp/flink-connector-gcp/issues).
+Later releases have extended the connector. [Version 1.4.0](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-4-0/) can suppress many of the duplicates that follow a restore. [Version 1.5.0](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-5-0/) can generate SQL watermarks inside the source, one per split. [Version 1.6.0](https://blog.laughingman7743.org/posts/flink-connector-gcp-1-6-0/) adds OpenTelemetry tracing and regional endpoints. Further work is driven by workload reports on the [issue tracker](https://github.com/flink-gcp/flink-connector-gcp/issues).
 
-The next post covers Spanner, whose change-stream source feeds the BigQuery CDC sink from the first post. Together they provide Spanner-to-BigQuery replication in one Flink SQL job.
+[The next post](https://blog.laughingman7743.org/posts/flink-connector-gcp-spanner/) covers Spanner, whose change-stream source feeds the BigQuery CDC sink from the first post. Together they provide Spanner-to-BigQuery replication in one Flink SQL job.
 
 ------------------------------------------------------------------------
 
