@@ -118,6 +118,11 @@ These option fragments belong in the `WITH` clause of an existing BigQuery sink 
 'sink.file-loads.zstd-level' = '3'
 ```
 
+> **Update for 1.7.0:** With the BigQuery SQL JARs from 1.4.0 through 1.6.0, these options fail with `UnsatisfiedLinkError` because the bundled Zstandard native library doesn't work there.
+> [Version 1.7.0][release-1-7-0] fixes this.
+> On the earlier versions, set `'sink.file-loads.avro-compression' = 'none'` and leave out `zstd-level`.
+> The plain `flink-connector-gcp-bigquery` artifact is not affected. [Issue and test results][zstd-issue]
+
 The uploader is already enabled by default; spelling it out makes the example's choice visible.
 The new Avro compression option accepts `zstd` or `none`, and `zstd-level` controls the level for either Avro or Parquet staging.
 The default remains Zstandard at level 3.
@@ -285,6 +290,8 @@ Apache Flink, Flink, and the Flink logo are trademarks of the Apache Software Fo
 [firestore]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/firestore/
 [datastore]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/table/datastore/
 [projection-evidence]: https://github.com/flink-gcp/flink-connector-gcp/blob/v1.4.0/docs/adr/0179-the-firestore-table-sink-writes-one-collection-keyed-by-document-id.md
+[release-1-7-0]: https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.7.0
+[zstd-issue]: https://github.com/flink-gcp/flink-connector-gcp/issues/2596
 [bigquery-fileloads]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigquery/#file-loads
 [bigquery-serialization]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/bigquery/
 [uploader-evidence]: https://github.com/flink-gcp/flink-connector-gcp/blob/v1.4.0/docs/adr/evidence/0195-fileloads-staging-uploader-2021.md
