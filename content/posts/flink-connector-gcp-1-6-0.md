@@ -2,6 +2,7 @@
 title = "Releasing flink-connector-gcp 1.6.0 with parallel BigQuery loads and regional endpoints"
 description = "You can now tune the size of BigQuery load jobs to process files for the same table in parallel. The release also adds regional endpoints and Pub/Sub tracing."
 date = 2026-12-13T21:50:36+09:00
+updated = 2026-12-27T17:17:33+09:00
 authors = ["laughingman7743"]
 draft = false
 
@@ -69,6 +70,12 @@ The shared pool was faster at every job count tested in both settings.
 If one load dominates the commit time for a busy table, I would start by measuring four to eight jobs with your own data. [File load tuning and reservation results][loads]
 
 ### Setting the budget in Flink SQL
+
+> **Update for 1.7.0:** Run this example with the 1.7.0 SQL JARs.
+> With the 1.6.0 BigQuery SQL JAR it fails with `UnsatisfiedLinkError` before loading any rows, because the native library for the default Zstandard compression doesn't work in that JAR.
+> [Version 1.7.0][release-1-7-0] fixes this, so the default compression works.
+> If you have to stay on 1.6.0, add `'sink.file-loads.avro-compression' = 'none'` to `order_history`.
+> The plain `flink-connector-gcp-bigquery` artifact is not affected. [Issue and test results][zstd-issue]
 
 Suppose the order pipeline stages about 32 GiB for `order_history` per checkpoint.
 With `sink.file-loads.max-load-job-bytes` set to `'4 gb'`, the sink groups those files into roughly eight jobs with a budget of 4 GiB each.
@@ -276,6 +283,8 @@ Reconcile the replayed `event_id` values against `order_history` because replayi
 The [full release notes][release] also cover BigQuery batch query priority, Bigtable microsecond timestamps and known Flink recovery issues.
 
 [release]: https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.6.0
+[release-1-7-0]: https://github.com/flink-gcp/flink-connector-gcp/releases/tag/v1.7.0
+[zstd-issue]: https://github.com/flink-gcp/flink-connector-gcp/issues/2596
 [docs]: https://github.com/flink-gcp/flink-connector-gcp/tree/v1.6.0/docs/content
 [previous]: https://blog.laughingman7743.org/posts/flink-connector-gcp-1-5-0/
 [acks]: https://flink-gcp.github.io/flink-connector-gcp/docs/connectors/datastream/pubsub/#delivery-guarantees
