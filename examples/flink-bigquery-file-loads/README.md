@@ -1,6 +1,6 @@
 # Pub/Sub to BigQuery with Flink on GKE
 
-The files behind [Pub/Sub to BigQuery with Flink on Kubernetes and free load jobs](https://blog.laughingman7743.org/posts/flink-bigquery-file-loads-kubernetes/).
+The files behind [Flink BigQuery connector on Kubernetes: 24,000 messages a second with free load jobs](https://blog.laughingman7743.org/posts/flink-bigquery-file-loads-kubernetes/).
 A Flink SQL job reads JSON messages from Pub/Sub and writes them to BigQuery with the `FILE_LOADS` method of [flink-connector-gcp](https://github.com/flink-gcp/flink-connector-gcp).
 A second job publishes generated messages, so you can try it without data of your own.
 
