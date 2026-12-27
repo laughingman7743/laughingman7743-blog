@@ -1,0 +1,48 @@
+apiVersion: flink.apache.org/v1beta1
+kind: FlinkDeployment
+metadata:
+  name: pipeline
+spec:
+  image: ${IMAGE}
+  flinkVersion: v2_3
+  serviceAccount: flink
+  restartNonce: ${RESTART_NONCE}
+  flinkConfiguration:
+    execution.checkpointing.interval: 2 min
+    execution.checkpointing.timeout: 10 min
+    execution.checkpointing.dir: gs://${BUCKET}/checkpoints
+    execution.checkpointing.savepoint-dir: gs://${BUCKET}/savepoints
+    high-availability.type: kubernetes
+    high-availability.storageDir: gs://${BUCKET}/ha
+    restart-strategy.type: exponential-delay
+    taskmanager.numberOfTaskSlots: "4"
+    # The job keeps its state on the heap, so it needs no managed memory.
+    taskmanager.memory.managed.size: "0"
+    # Direct memory for the Pub/Sub client's gRPC buffers. Flink's default is 0.
+    taskmanager.memory.task.off-heap.size: 1g
+  podTemplate:
+    spec:
+      containers:
+        - name: flink-main-container
+          volumeMounts:
+            - name: sql
+              mountPath: /opt/flink/sql
+      volumes:
+        - name: sql
+          configMap:
+            name: pipeline-sql
+  jobManager:
+    resource:
+      cpu: 1
+      memory: 2g
+  taskManager:
+    resource:
+      cpu: 4
+      memory: 16g
+  job:
+    jarURI: local:///opt/flink/lib/flink-table-runtime-2.3.1.jar
+    entryClass: org.apache.flink.table.runtime.application.SqlDriver
+    args: ["--scriptUri", "file:///opt/flink/sql/pipeline.sql"]
+    parallelism: 4
+    upgradeMode: savepoint
+    state: running

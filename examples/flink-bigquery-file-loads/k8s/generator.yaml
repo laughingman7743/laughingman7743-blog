@@ -1,0 +1,41 @@
+apiVersion: flink.apache.org/v1beta1
+kind: FlinkDeployment
+metadata:
+  name: generator
+spec:
+  image: ${IMAGE}
+  flinkVersion: v2_3
+  serviceAccount: flink
+  restartNonce: ${RESTART_NONCE}
+  flinkConfiguration:
+    # A restart would publish events a second time, so let a failure stop the job.
+    restart-strategy.type: disable
+    taskmanager.numberOfTaskSlots: "4"
+    taskmanager.memory.managed.size: "0"
+    taskmanager.memory.task.off-heap.size: 1g
+  podTemplate:
+    spec:
+      containers:
+        - name: flink-main-container
+          volumeMounts:
+            - name: sql
+              mountPath: /opt/flink/sql
+      volumes:
+        - name: sql
+          configMap:
+            name: generator-sql
+  jobManager:
+    resource:
+      cpu: 1
+      memory: 2g
+  taskManager:
+    resource:
+      cpu: 4
+      memory: 8g
+  job:
+    jarURI: local:///opt/flink/lib/flink-table-runtime-2.3.1.jar
+    entryClass: org.apache.flink.table.runtime.application.SqlDriver
+    args: ["--scriptUri", "file:///opt/flink/sql/generator.sql"]
+    parallelism: 4
+    upgradeMode: stateless
+    state: running
