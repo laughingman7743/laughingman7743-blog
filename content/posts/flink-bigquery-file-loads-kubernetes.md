@@ -1,6 +1,6 @@
 +++
-title = "Pub/Sub to BigQuery with Flink on Kubernetes and free load jobs"
-description = "A Flink SQL job on Kubernetes moves over 24,000 Pub/Sub messages a second into BigQuery with one 4 vCPU TaskManager and free load jobs. Manifests, settings and results."
+title = "Flink BigQuery connector on Kubernetes: 24,000 messages a second with free load jobs"
+description = "Use the Flink BigQuery connector to load Pub/Sub messages into BigQuery with free load jobs. Includes Kubernetes manifests, tuning and measured results."
 date = 2026-12-27T18:16:32+09:00
 authors = ["laughingman7743"]
 draft = false
