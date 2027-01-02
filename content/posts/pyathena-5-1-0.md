@@ -2,6 +2,7 @@
 title = "Using query parameters on Athena DuckDB with PyAthena 5.1.0"
 description = "Run a saved monthly sales report on Athena DuckDB from Python. Change the dates and keep the SQL, including its question marks and LIKE pattern, intact."
 date = 2027-01-02T18:10:25+09:00
+updated = 2027-01-02T22:09:00+09:00
 draft = false
 
 [taxonomies]
@@ -122,6 +123,21 @@ It caches the listing and discards the stale lookup.
 If all you need is the current size of `orders.csv`, use `fs.info(key, refresh=True).size` to ask S3 directly.
 Cached entries have no expiry by default, so another client's write alone won't update them. [S3 listing cache][listing-cache]
 
+## Upgrading from 5.0.0
+
+If you're upgrading directly from 5.0.0 to 5.1.0, two fixes in [PyAthena 5.0.1][patch] affect jobs that write data.
+
+**Repeated inserts.** Suppose you run the same `INSERT INTO` twice on Athena engine version 3 with `cache_size=10`.
+In 5.0.0, PyAthena could return the first query's ID and skip the second write.
+Since 5.0.1, the client-side cache only reuses results when Athena reports `SELECT` as the `SubstatementType`.
+Check whether the first insert succeeded before retrying it, or you could write the same rows twice.
+
+**Replacing a table from pandas.** Take a DataFrame with the default index and an `order_id` column.
+Passing `index=True` and `index_label="order_id"` to `pyathena.pandas.util.to_sql()` gives the index the same name as the column.
+With `if_exists="replace"` in 5.0.0, the call could drop the table and delete its data from S3 before raising `ValueError` for the duplicate name.
+Since 5.0.1, PyAthena detects that conflict before sending any requests to AWS.
+An upload can still fail after PyAthena drops the table.
+
 ## Migrating Athena Spark applications
 
 If you use `SparkCursor`, `AsyncSparkCursor` or `AioSparkCursor`, plan to migrate before **April 1, 2027**.
@@ -138,5 +154,6 @@ I plan to add [an API for Apache Spark 3.5][spark-issue] in PyAthena 5.2.0.
 [workgroups]: https://docs.aws.amazon.com/athena/latest/ug/duckdb-workgroups.html
 [execution-parameters]: https://docs.aws.amazon.com/athena/latest/ug/duckdb-parameterized-queries.html
 [listing-cache]: https://github.com/pyathena-dev/PyAthena/blob/v5.1.0/docs/filesystem.md#listing-cache
+[patch]: https://github.com/pyathena-dev/PyAthena/releases/tag/v5.0.1
 [migration]: https://docs.aws.amazon.com/athena/latest/ug/notebooks-spark-migration-v3-to-v35.html
 [spark-issue]: https://github.com/pyathena-dev/PyAthena/issues/1301
