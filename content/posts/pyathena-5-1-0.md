@@ -15,8 +15,8 @@ Passing values this way raised `NotSupportedError` in [PyAthena 5.0][previous]. 
 
 [Amazon Athena powered by DuckDB][preview] is still in preview.
 If you're trying PyAthena for the first time, I'd start with a DuckDB workgroup and managed query results.
-Athena takes care of storing the results, and the default PyAthena cursor can read them over Apache Arrow.
-The application can use `execute()` and `fetchone()` without setting up an S3 bucket for query results.
+Athena stores the results for you, so you can use `execute()` and `fetchone()` without setting up an S3 bucket for query results.
+The default cursor has supported [reading managed results over Apache Arrow](@/posts/pyathena-5-0-0.md#reading-the-result) since PyAthena 5.0.0.
 
 ## Running the same sales report for two months
 
@@ -87,24 +87,15 @@ Each Python string in the list contains the SQL text of one constant.
 If you're moving a query from Athena engine version 3, check for `ORDER BY ?` and `GROUP BY ?`.
 Version 3 treats the placeholder as a value, while Athena DuckDB rejects a placeholder that makes up an entire ordering or grouping item. [Athena execution parameters][execution-parameters]
 
-### When to let PyAthena quote Python values
+### What you no longer need to rewrite
 
-If a customer types `O'Brien` into a search box, I use the default `pyformat` style.
-With `WHERE customer = %(name)s` and `{"name": "O'Brien"}`, PyAthena quotes the name and doubles the apostrophe to produce `WHERE customer = 'O''Brien'`.
-Setting `paramstyle="qmark"` on an earlier `execute()` applies to [that call alone][parameters].
+In PyAthena 5.0, I had to use the default `pyformat` style to pass the dates as parameters on Athena DuckDB.
+For this report, that meant replacing the two question marks with `%(start)s` and `%(end)s` and writing `LIKE 'WINTER%%'` so Athena would receive a single `%`.
+With `qmark` in 5.1.0, I can run the saved SQL as it is.
 
-With a `pyformat` parameter dictionary, PyAthena also interprets percent signs in the SQL text.
-In the report, replacing just the two question marks with `%(start)s` and `%(end)s` leaves `'WINTER%'` in the format string, which raises `ValueError` before PyAthena submits the query.
-Write `LIKE 'WINTER%%'` in the Python query string so Athena receives `LIKE 'WINTER%'`.
-
-## Reading managed results over Arrow
-
-For Python rows, I'd keep the default cursor and leave `result_fetcher="auto"`.
-With managed results on DuckDB and PyArrow 22 or later, as installed above, PyAthena reads the rows from `GetQueryResultStream` and converts them to Python tuples.
-The cursor reads the first Arrow batch during `execute()` and reads more batches as you fetch rows.
-
-If Athena returns `AccessDeniedException` on the first stream request, `auto` logs a warning and reads that query's rows in pages with `GetQueryResults`.
-Without PyArrow it goes straight to paging. [Result fetchers][fetchers]
+I still use `pyformat` for Python values such as a customer name typed into a search box.
+If a customer enters `O'Brien`, PyAthena quotes the name as `'O''Brien'`.
+With `qmark`, I have to supply that SQL literal myself.
 
 ## When an S3 export changes size
 
@@ -146,8 +137,6 @@ I plan to add [an API for Apache Spark 3.5][spark-issue] in PyAthena 5.2.0.
 [preview]: https://aws.amazon.com/athena/
 [workgroups]: https://docs.aws.amazon.com/athena/latest/ug/duckdb-workgroups.html
 [execution-parameters]: https://docs.aws.amazon.com/athena/latest/ug/duckdb-parameterized-queries.html
-[parameters]: https://github.com/pyathena-dev/PyAthena/blob/v5.1.0/docs/usage.md#use-parameterized-queries
-[fetchers]: https://github.com/pyathena-dev/PyAthena/blob/v5.1.0/docs/usage.md#result-fetchers
 [listing-cache]: https://github.com/pyathena-dev/PyAthena/blob/v5.1.0/docs/filesystem.md#listing-cache
 [migration]: https://docs.aws.amazon.com/athena/latest/ug/notebooks-spark-migration-v3-to-v35.html
 [spark-issue]: https://github.com/pyathena-dev/PyAthena/issues/1301

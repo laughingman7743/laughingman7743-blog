@@ -149,7 +149,7 @@ If another writer replaces the source after the copy and its ETag changes, `mv()
 
 When I released 5.0.0, I planned to measure how long each PyAthena cursor took to read results from Athena DuckDB.
 For managed results, I wanted to compare streaming with `GetQueryResultStream` and paging with `GetQueryResults`.
-The main run during the preview used only [the Arrow stream](@/posts/pyathena-5-1-0.md#reading-managed-results-over-arrow) for the default cursor, so it didn't compare the two fetchers.
+My main benchmark run during the preview used only [the Arrow stream](#reading-the-result) for the default cursor, so it didn't compare the two fetchers.
 
 [^qmark]: When I released PyAthena 5.0.0, Athena DuckDB rejected execution parameters and passing values with `qmark` placeholders raised `NotSupportedError`.
     Athena DuckDB now accepts execution parameters, and [PyAthena 5.1.0](@/posts/pyathena-5-1-0.md) supports them.
