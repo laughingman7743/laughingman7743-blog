@@ -79,16 +79,16 @@ print(cursor.fetchone())  # ("O'Brien",)
 
 The first call sends `SELECT 'O''Brien' AS customer` as the query text.
 The second keeps the query text fixed, which is useful when an application already has SQL written with `?` placeholders.
-Setting `paramstyle` on `execute()` applies to that call alone. [PyAthena query parameters][parameters]
+Setting `paramstyle` on `execute()` applies to [that call alone][parameters].
 
 ## Reading managed results over Arrow
 
-During the DuckDB preview, I measured how long PyAthena's cursors took to read completed query results, as I planned in the [5.0.0 article][previous].
 For Python rows, I'd keep the default cursor and leave `result_fetcher="auto"`.
 With managed results on DuckDB and PyArrow 22 or later, as installed above, PyAthena reads the rows from `GetQueryResultStream` and converts them to Python tuples.
-In the order example, Arrow carries the ship date as a date all the way to the cursor.
+The cursor reads the first Arrow batch during `execute()` and reads more batches as you fetch rows.
+During the DuckDB preview, I also measured how long the default cursor took to read completed query results from the Arrow stream.
 
-If the first stream request is denied, `auto` logs a warning and reads that query's rows in pages with `GetQueryResults`.
+If Athena returns `AccessDeniedException` on the first stream request, `auto` logs a warning and reads that query's rows in pages with `GetQueryResults`.
 Without PyArrow it goes straight to paging.
 Either way, the first line of the example can still say `DuckDB` because it identifies the SQL engine. [Result fetchers][fetchers]
 
@@ -133,7 +133,7 @@ I'm tracking PyAthena support for Apache Spark 3.5 in [issue #1301][spark-issue]
 [preview]: https://aws.amazon.com/athena/
 [workgroups]: https://docs.aws.amazon.com/athena/latest/ug/duckdb-workgroups.html
 [execution-parameters]: https://docs.aws.amazon.com/athena/latest/ug/duckdb-parameterized-queries.html
-[parameters]: https://github.com/pyathena-dev/PyAthena/blob/v5.1.0/docs/duckdb.md#query-parameters
+[parameters]: https://github.com/pyathena-dev/PyAthena/blob/v5.1.0/docs/usage.md#use-parameterized-queries
 [fetchers]: https://github.com/pyathena-dev/PyAthena/blob/v5.1.0/docs/usage.md#result-fetchers
 [listing-cache]: https://github.com/pyathena-dev/PyAthena/blob/v5.1.0/docs/filesystem.md#listing-cache
 [migration]: https://docs.aws.amazon.com/athena/latest/ug/notebooks-spark-migration-v3-to-v35.html
