@@ -2,7 +2,7 @@
 title = "Running DuckDB queries on Amazon Athena with PyAthena 5.0.0"
 description = "Run your first DuckDB query on Amazon Athena from Python, read managed results over Arrow, and see what changes when upgrading a PyAthena 4.x application."
 date = 2026-12-05T01:28:45+09:00
-updated = 2027-01-02T18:10:25+09:00
+updated = 2027-01-02T22:09:00+09:00
 draft = false
 
 [taxonomies]
@@ -145,11 +145,11 @@ On engine version 3, the dialect now quotes reserved column names such as `trim`
 `mv()` also handles a concurrent write more safely when the source has no explicit version ID.
 If another writer replaces the source after the copy and its ETag changes, `mv()` preserves the replacement and raises `OSError`. [S3 filesystem guide][filesystem] · [Filesystem changes][release]
 
-## Measuring result retrieval {#future-work}
+## Future work
 
-When I released 5.0.0, I planned to measure how long each PyAthena cursor took to read results from Athena DuckDB.
-For managed results, I wanted to compare streaming with `GetQueryResultStream` and paging with `GetQueryResults`.
-My main benchmark run during the preview used only [the Arrow stream](#reading-the-result) for the default cursor, so it didn't compare the two fetchers.
+I plan to benchmark how long each PyAthena cursor takes to read results from Athena DuckDB with the fetchers it supports.
+For managed results, I expect streaming with `GetQueryResultStream` to be faster than paging with `GetQueryResults`.
+I haven't measured that difference yet.
 
 [^qmark]: When I released PyAthena 5.0.0, Athena DuckDB rejected execution parameters and passing values with `qmark` placeholders raised `NotSupportedError`.
     Athena DuckDB now accepts execution parameters, and [PyAthena 5.1.0](@/posts/pyathena-5-1-0.md) supports them.
