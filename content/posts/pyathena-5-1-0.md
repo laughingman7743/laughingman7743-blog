@@ -125,7 +125,8 @@ Cached entries have no expiry by default, so another client's write alone won't 
 
 ## Upgrading from 5.0.0
 
-If you're upgrading directly from 5.0.0 to 5.1.0, two fixes in [PyAthena 5.0.1][patch] affect jobs that write data.
+If you're upgrading directly from 5.0.0 to 5.1.0, check the [5.0.1 release notes][patch] for changes to how your jobs write data.
+Here are two examples.
 
 **Repeated inserts.** Suppose you run the same `INSERT INTO` twice on Athena engine version 3 with `cache_size=10`.
 In 5.0.0, PyAthena could return the first query's ID and skip the second write.
